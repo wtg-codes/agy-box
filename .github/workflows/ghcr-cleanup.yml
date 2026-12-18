@@ -50,7 +50,7 @@ permissions:
 jobs:
   cleanup:
     name: Delete untagged image versions
-    runs-on: [self-hosted, Linux, ARM64, dgx-spark]
+    runs-on: ubuntu-24.04
     permissions:
       packages: write
     steps:

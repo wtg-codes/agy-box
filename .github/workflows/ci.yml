@@ -41,7 +41,7 @@ jobs:
   # jobs fall back to GitHub-hosted runners.
   lint:
     name: Lint Codebase
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","ARM64","dgx-spark"]') }}
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -104,7 +104,7 @@ jobs:
 
   test-scripts:
     name: Run Script Tests
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","ARM64","dgx-spark"]') }}
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -122,57 +122,36 @@ jobs:
         run: ./node_modules/.bin/bats tests/
 
   # Multi-arch build matrix, native on both architectures (no QEMU):
-  # linux/amd64 on GitHub-hosted ubuntu-24.04, linux/arm64 on the DGX Spark
-  # self-hosted runners (persistent dgx-spark-builder cache). Fork PRs build
-  # arm64 on GitHub-hosted ubuntu-24.04-arm instead. The base image (quay.io/toolbx/ubuntu-toolbox:24.04) ships native multi-arch manifests.
+  # linux/amd64 on GitHub-hosted ubuntu-24.04, linux/arm64 on GitHub-hosted
+  # ubuntu-24.04-arm (using GitHub Actions BuildKit cache). The base image (quay.io/toolbx/ubuntu-toolbox:24.04) ships native multi-arch manifests.
   #
   # Each architecture: builds once, tests it, scans SBOM via Syft/Grype,
   # and (on main/tags) pushes by digest. The Publish & Release job joins the digests
   # into a multi-arch manifest index via `docker buildx imagetools create`.
   build:
     name: Build & Validate Image (${{ matrix.arch }})
-    runs-on: ${{ (github.event.pull_request.head.repo.fork && matrix.fork_runner) || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Native builds on both architectures (no QEMU): amd64 on a
-          # GitHub-hosted runner (free for public repos), arm64 on the DGX
-          # Spark self-hosted runners with their persistent BuildKit cache.
           - arch: amd64
             runner: ubuntu-24.04
-            fork_runner: ubuntu-24.04
           - arch: arm64
-            runner: [self-hosted, Linux, ARM64, dgx-spark]
-            fork_runner: ubuntu-24.04-arm
+            runner: ubuntu-24.04-arm
     permissions:
       contents: read
       packages: write
     env:
-      # Persistent BuildKit builder on the Spark runners; ephemeral elsewhere.
-      BUILDER: ${{ (matrix.arch == 'arm64' && !github.event.pull_request.head.repo.fork) && 'dgx-spark-builder' || 'gha' }}
+      BUILDER: gha
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Set up Docker Buildx (GitHub-hosted)
-        if: env.BUILDER == 'gha'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
         with:
           name: gha
-
-      - name: Set up persistent Docker Buildx builder (DGX Spark)
-        if: env.BUILDER == 'dgx-spark-builder'
-        run: |
-          for b in $(docker buildx ls | awk '$1 ~ /^builder-[0-9a-f-]+$/ {print $1}'); do
-            docker buildx rm -f "$b" || true
-          done
-          if ! docker buildx inspect dgx-spark-builder >/dev/null 2>&1; then
-            docker buildx create --name dgx-spark-builder --driver docker-container --use --bootstrap
-          else
-            docker buildx use dgx-spark-builder
-            docker buildx inspect --bootstrap dgx-spark-builder >/dev/null
-          fi
 
       # OCI labels (source, revision, created, version, ...). Computed once and
       # applied to both the tested (loaded) build and the pushed build so their
@@ -337,7 +316,7 @@ jobs:
     name: Publish & Release
     needs: [build, lint, test-scripts]
     if: github.event_name != 'pull_request'
-    runs-on: [self-hosted, Linux, ARM64, dgx-spark]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       packages: write
