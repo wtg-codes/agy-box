@@ -229,7 +229,7 @@ agy-box-manager logs dev --doctor -n 100
 Boxes have permanent names and are updated in place:
 ```bash
 agy-box-manager update                  # Updates toolchain, IDE extensions, and OS packages
-agy-box-manager update --toolchain      # Updates Antigravity CLI, UI, SDK, ADK, Gemini CLI
+agy-box-manager update --toolchain      # Updates Antigravity CLI, UI, SDK, and ADK
 agy-box-manager update --ides           # Installs/updates VS Code & Zed Antigravity extensions
 agy-box-manager update --packages       # Upgrades Ubuntu apt packages inside the box
 agy-box-manager update dev --all        # Updates your dev-channel box
@@ -299,7 +299,7 @@ Container shells open instantaneously with zero login-blocking setup wizards. Wh
 
 1. **Non-Blocking TTY-Detached Probes**: Runs every check inside `setsid -w` with `</dev/null` and strict `timeout -k 1` deadlines so hung tools or D-Bus calls can never freeze your terminal.
 2. **Keyring & SecretService Verification**: Probes Python keyring backend and D-Bus `org.freedesktop.secrets` (`--reply-timeout=1500` + 3s `SIGALRM`), detecting locked host keyrings or unconfigured backends in milliseconds without prompting for passwords.
-3. **Toolchain, Browser & Git Checks**: Verifies `agy`, `antigravity`, `adk`, `gemini`, Chrome/Chromium wrapper health, and non-root execution, recording structured output to `~/.local/state/agy-box/doctor.log`.
+3. **Toolchain, Browser & Git Checks**: Verifies `agy`, `antigravity`, `adk`, Chrome/Chromium wrapper health, and non-root execution, recording structured output to `~/.local/state/agy-box/doctor.log`.
 
 ---
 
@@ -348,5 +348,5 @@ The Antigravity toolchain is **pre-baked system-wide** into `/opt` and `/usr/loc
 ### Antigravity SDK (`google-antigravity`) & Google ADK
 * **Origin:** PyPI (`google-antigravity==0.1.23`, `google-adk==2.1.0`), installed with pinned `uv` into `/opt/agy-python`.
 
-### Gemini CLI & CNCF Tooling
-* **Gemini CLI** (`@google/gemini-cli@0.43.0`, `gemini`) and checksum-verified **`kubectl`, `helm`, `k9s`** ([`scripts/install-tools.sh`](../scripts/install-tools.sh)).
+### CNCF Tooling
+* Checksum-verified **`kubectl`, `helm`, `k9s`** ([`scripts/install-tools.sh`](../scripts/install-tools.sh)).

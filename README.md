@@ -67,7 +67,7 @@ The manager never modifies host shell RC files or overwrites host `~/.local/bin/
 ## What's Inside
 
 - **Google Antigravity** (`antigravity`, `2.31.0`) — the agent-first UI / Hub (with extracted desktop icon).
-- **Antigravity CLI** (`agy`, `1.5.5`), **Google Antigravity Python SDK** (`google-antigravity`, `0.1.23`), **Google ADK** (`google-adk` / `adk`, `2.1.0`), and **Gemini CLI** (`@google/gemini-cli` / `gemini`, `0.43.0`).
+- **Antigravity CLI** (`agy`, `1.5.5`), **Google Antigravity Python SDK** (`google-antigravity`, `0.1.23`), and **Google ADK** (`google-adk` / `adk`, `2.1.0`).
 - **VS Code** (`code`) and **Zed** (`zed`) pre-configured with `Google.google-antigravity` workspace recommendations and Zed `auto_install_extensions` (with user-space extension updates via `agy-install-toolchain` or `agy-box-manager update --ides`).
 - **Google Chrome** (amd64) / **Chromium** (arm64) for CDP browser automation.
 - **CNCF tooling**: `kubectl`, `helm`, `k9s` (pinned, checksum-verified).

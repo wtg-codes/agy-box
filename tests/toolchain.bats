@@ -95,19 +95,11 @@ UVEOF
         ;;
     esac
     exit 0'
-  # pip3/npm: create the console scripts they would install into ~/.local/bin (or --prefix/bin)
+  # pip3: create the console scripts it would install into ~/.local/bin
   create_mock "pip3" '
     case "$*" in
       *google-adk*) mkdir -p "$HOME/.local/bin"; printf "#!/bin/sh\n" > "$HOME/.local/bin/adk"; chmod +x "$HOME/.local/bin/adk" ;;
     esac
-    exit 0'
-  create_mock "npm" '
-    prefix="$HOME/.local"; prev=""
-    for a in "$@"; do
-      if [ "$prev" = "--prefix" ]; then prefix="$a"; fi
-      prev="$a"
-    done
-    mkdir -p "$prefix/bin"; printf "#!/bin/sh\n" > "$prefix/bin/gemini"; chmod +x "$prefix/bin/gemini"
     exit 0'
 }
 
@@ -123,7 +115,7 @@ UVEOF
   echo "$output"
   [ "$status" -eq 0 ]
 
-  for bin in agy antigravity adk gemini; do
+  for bin in agy antigravity adk; do
     [ -x "$HOME/.local/bin/$bin" ]
   done
   [ -f "$HOME/.local/share/antigravity/antigravity" ]
@@ -142,7 +134,7 @@ UVEOF
   grep -F 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.5-6740358537805824/linux-x64/cli_linux_x64.tar.gz' "$TEST_LOG"
   grep -F 'pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-antigravity==0.1.23' "$TEST_LOG"
   grep -F 'pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-adk==2.1.0' "$TEST_LOG"
-  grep -F "npm install -g --prefix $HOME/.local --omit=dev --no-audit --no-fund @google/gemini-cli@0.43.0" "$TEST_LOG"
+  refute_grep -F 'gemini-cli' "$TEST_LOG"
   refute_grep -F '/usr/bin/agy' "$TEST_LOG"
   [ -f "$HOME/.config/zed/settings.json" ]
   grep -F '"antigravity": true' "$HOME/.config/zed/settings.json"
@@ -151,7 +143,6 @@ UVEOF
   [ -s "$HOME/.local/state/agy-box/toolchain.log" ]
   grep -E '^\[20[0-9]{2}-[0-9]{2}-[0-9]{2}T' "$HOME/.local/state/agy-box/toolchain.log"
   grep -F '[toolchain] [CMD] pip3 install' "$HOME/.local/state/agy-box/toolchain.log"
-  grep -F '[toolchain] [CMD] npm install' "$HOME/.local/state/agy-box/toolchain.log"
   grep -F '[toolchain] [EXIT rc=0] agy-install-toolchain completed successfully' "$HOME/.local/state/agy-box/toolchain.log"
 }
 
@@ -183,7 +174,7 @@ UVEOF
   [ -f "$TEST_DIR/etc/skel/.vscode/extensions.json" ]
   grep -F '{"recommendations": ["Google.google-antigravity"]}' "$TEST_DIR/etc/skel/.vscode/extensions.json"
   refute_grep -F 'code --install-extension' "$TEST_LOG"
-  for bin in agy antigravity adk gemini; do
+  for bin in agy antigravity adk; do
     [ -x "$TEST_DIR/usr/local/bin/$bin" ]
   done
 

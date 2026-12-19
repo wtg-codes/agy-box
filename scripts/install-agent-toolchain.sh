@@ -3,7 +3,7 @@
 # agy-install-toolchain  (source: scripts/install-agent-toolchain.sh)
 #
 # Installs or updates the Antigravity agent toolchain (Agent UI, agy CLI,
-# SDK, ADK, Gemini CLI).
+# SDK, ADK).
 #
 # Modes:
 #   --system   Installs system-wide into /opt and /usr/local/bin (requires root).
@@ -17,7 +17,6 @@
 #   - Antigravity CLI                /usr/local/bin/agy
 #   - Antigravity SDK                google-antigravity==0.1.23
 #   - Google ADK                     google-adk==2.1.0    -> /usr/local/bin/adk
-#   - Gemini CLI                     @google/gemini-cli   -> /usr/local/bin/gemini
 #
 # Safe to re-run (idempotent): every component is re-installed at its pinned
 # version, existing user settings are preserved, and binaries are replaced
@@ -51,7 +50,7 @@ usage() {
 Usage: ${PROG} [--system] [-h|--help]
 
 Install or update the Antigravity agent toolchain (Agent UI, agy CLI,
-SDK, ADK, Gemini CLI).
+SDK, ADK).
   --system   Install system-wide into /opt and /usr/local/bin (requires root).
              Used during image build so Syft produces an authentic SBOM.
   (no flag)  Install into \$HOME/.local for the current user. Safe to re-run.
@@ -408,17 +407,7 @@ else
 fi
 
 
-# --- 6. Gemini CLI ------------------------------------------------------------
-step "Installing Gemini CLI"
-if [ "$MODE" = "system" ]; then
-    NODE_OPTIONS="${NODE_OPTIONS:---jitless}" UV_THREADPOOL_SIZE=1 \
-        run_tc_cmd npm install -g --prefix /usr/local --omit=dev --no-audit --no-fund @google/gemini-cli@0.43.0
-else
-    run_tc_cmd npm install -g --prefix "$HOME/.local" --omit=dev --no-audit --no-fund @google/gemini-cli@0.43.0
-fi
-
-
-# --- 7. Visual Studio Code Antigravity Extension -----------------------------
+# --- 6. Visual Studio Code Antigravity Extension -----------------------------
 if [ "$MODE" = "system" ]; then
     mkdir -p /etc/skel/.vscode
     if [ ! -f /etc/skel/.vscode/extensions.json ]; then
@@ -430,7 +419,7 @@ elif command -v code >/dev/null 2>&1; then
 fi
 
 
-# --- 8. Zed Editor Configuration ---------------------------------------------
+# --- 7. Zed Editor Configuration ---------------------------------------------
 if [ "$MODE" = "system" ]; then
     mkdir -p /etc/skel/.config/zed
     if [ ! -f /etc/skel/.config/zed/settings.json ]; then
@@ -447,7 +436,7 @@ fi
 # --- Verify -------------------------------------------------------------------
 step "Verifying installation"
 missing=0
-for bin in antigravity agy adk gemini; do
+for bin in antigravity agy adk; do
     if [ ! -x "$BIN_DIR/$bin" ]; then
         echo "${PROG}: ERROR: expected executable $BIN_DIR/$bin is missing." >&2
         missing=$((missing + 1))
