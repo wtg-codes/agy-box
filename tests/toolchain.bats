@@ -334,7 +334,7 @@ EOF2
 
 @test "agy-doctor validates mcp_config.json 0600 permissions and warns on workspace clientSecret literals" {
   local doctor_bin="$BATS_TEST_DIRNAME/../rootfs/usr/local/bin/agy-doctor"
-  for tool in agy antigravity gemini adk google-chrome-stable code zed git; do
+  for tool in agy antigravity adk google-chrome-stable code zed git; do
     create_mock "$tool" 'exit 0'
   done
   create_mock "python3" 'echo "backend=fail effective=fail"; exit 3'
