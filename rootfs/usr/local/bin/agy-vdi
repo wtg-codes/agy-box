@@ -60,6 +60,7 @@ _load_env_dir "${HOME}/.config/environment.d"
 DISPLAY_PORT="${DISPLAY_PORT:-99}"
 VNC_PORT="${VNC_PORT:-5900}"
 WEB_PORT="${VDI_PORT:-${WEB_PORT:-6080}}"
+BIND_ADDR="${AGY_VDI_BIND:-127.0.0.1}"
 HEALTH_CHECK_RETRIES=5
 HEALTH_CHECK_INTERVAL=1
 
@@ -108,9 +109,29 @@ usage() {
     echo -e "Usage: $0 [options]"
     echo -e "Options:"
     echo -e "  -p, --port PORT         Set VDI web port (default: 6080)"
+    echo -e "  -b, --bind ADDR         Set websockify bind address (default: 127.0.0.1)"
     echo -e "  -r, --resolution WxH    Set VDI resolution (default: 1920x1080)"
     echo -e "  -h, --help              Show this help message"
     exit 0
+}
+
+is_valid_bind_addr() {
+    local addr="$1"
+    if [[ "$addr" == "::1" || "$addr" == "::" ]]; then
+        return 0
+    fi
+    if [[ "$addr" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+        local o1="${BASH_REMATCH[1]}" o2="${BASH_REMATCH[2]}" o3="${BASH_REMATCH[3]}" o4="${BASH_REMATCH[4]}"
+        if (( 10#$o1 <= 255 && 10#$o2 <= 255 && 10#$o3 <= 255 && 10#$o4 <= 255 )); then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+is_loopback_bind() {
+    local addr="$1"
+    [[ "$addr" == "::1" || "$addr" =~ ^127\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
 }
 
 while [[ $# -gt 0 ]]; do
@@ -121,6 +142,14 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             WEB_PORT="$2"
+            shift 2
+            ;;
+        -b|--bind)
+            if [[ $# -lt 2 ]]; then
+                echo -e "${RED}[ERROR] --bind requires an argument.${NC}" >&2
+                exit 1
+            fi
+            BIND_ADDR="$2"
             shift 2
             ;;
         -r|--resolution)
@@ -168,7 +197,20 @@ else
     HEIGHT=1080
 fi
 
-vdi_log "INFO" "Starting VDI session (display=:${DISPLAY_PORT}, vnc_port=${VNC_PORT}, web_port=${WEB_PORT}, resolution=${WIDTH}x${HEIGHT})"
+# Validate bind address before starting any services
+if ! is_valid_bind_addr "$BIND_ADDR"; then
+    echo -e "${RED}[ERROR] Invalid bind address '${BIND_ADDR}' (expected IPv4 address such as 127.0.0.1/0.0.0.0, or ::1/::).${NC}" >&2
+    vdi_log "ERROR" "Invalid bind address '${BIND_ADDR}'; aborting VDI startup"
+    vdi_log "EXIT" "rc=1 invalid bind address"
+    exit 1
+fi
+
+LISTEN_ADDR="${BIND_ADDR}:${WEB_PORT}"
+if [[ "$BIND_ADDR" == *:* ]]; then
+    LISTEN_ADDR="[${BIND_ADDR}]:${WEB_PORT}"
+fi
+
+vdi_log "INFO" "Starting VDI session (display=:${DISPLAY_PORT}, vnc_port=${VNC_PORT}, web_port=${WEB_PORT}, bind=${BIND_ADDR}, resolution=${WIDTH}x${HEIGHT})"
 
 # shellcheck disable=SC2329
 cleanup() {
@@ -377,10 +419,10 @@ sleep 1.5
 wait_for_port "${VNC_PORT}" "x11vnc"
 
 # 4. Start noVNC/websockify bridge
-echo -e "${BLUE}[INFO] Starting noVNC WebSocket bridge...${NC}"
+echo -e "${BLUE}[INFO] Starting noVNC WebSocket bridge on ${LISTEN_ADDR}...${NC}"
 if [[ -d "/usr/share/novnc" ]]; then
-    vdi_log "CMD" "websockify --web /usr/share/novnc/ ${WEB_PORT} 127.0.0.1:${VNC_PORT}"
-    websockify --web /usr/share/novnc/ "${WEB_PORT}" "127.0.0.1:${VNC_PORT}" &
+    vdi_log "CMD" "websockify --web /usr/share/novnc/ ${LISTEN_ADDR} 127.0.0.1:${VNC_PORT}"
+    websockify --web /usr/share/novnc/ "${LISTEN_ADDR}" "127.0.0.1:${VNC_PORT}" &
     WEBSOCKIFY_PID=$!
     vdi_log "INFO" "websockify started (pid=${WEBSOCKIFY_PID})"
 else
@@ -392,19 +434,7 @@ fi
 sleep 1.5
 wait_for_port "${WEB_PORT}" "websockify"
 
-# Detect host/container primary LAN IP address
-local_ip=""
-if command -v ip &>/dev/null; then
-    local_ip=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}' || true)
-    if [[ -z "$local_ip" ]] && command -v hostname &>/dev/null; then
-        local_ip=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
-    fi
-elif command -v hostname &>/dev/null; then
-    local_ip=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
-fi
-local_ip=$(echo "${local_ip:-}" | xargs 2>/dev/null || true)
-
-vdi_log "INFO" "VDI ready at http://127.0.0.1:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify"
+vdi_log "INFO" "VDI ready at http://127.0.0.1:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify (bind=${BIND_ADDR})"
 
 echo -e "\n${GREEN}==================================================${NC}"
 echo -e "${GREEN}  agy-box VDI virtual desktop is running!         ${NC}"
@@ -412,12 +442,30 @@ echo -e "${GREEN}==================================================${NC}"
 echo -e "${BLUE}Access the desktop inside your web browser at:${NC}"
 echo -e "👉 ${GREEN}http://127.0.0.1:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify${NC}"
 
-if [[ -n "$local_ip" && "$local_ip" != "127.0.0.1" ]]; then
-    echo -e "👉 ${GREEN}http://${local_ip}:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify${NC} (LAN Access)"
+if is_loopback_bind "$BIND_ADDR"; then
+    echo ""
+    echo -e "${BLUE}[INFO] VDI is bound to loopback (${LISTEN_ADDR}) without a password.${NC}"
+    echo -e "${BLUE}For remote hosts, forward via SSH tunnel: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} <host>${NC}"
+else
+    # Detect host/container primary LAN IP address
+    local_ip=""
+    if command -v ip &>/dev/null; then
+        local_ip=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}' || true)
+        if [[ -z "$local_ip" ]] && command -v hostname &>/dev/null; then
+            local_ip=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+        fi
+    elif command -v hostname &>/dev/null; then
+        local_ip=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+    fi
+    local_ip=$(echo "${local_ip:-}" | xargs 2>/dev/null || true)
+
+    if [[ -n "$local_ip" && "$local_ip" != "127.0.0.1" ]]; then
+        echo -e "👉 ${GREEN}http://${local_ip}:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify${NC} (LAN Access)"
+    fi
+    echo ""
+    echo -e "${YELLOW}[WARNING] Security Notice: VDI is listening on ${LISTEN_ADDR} without a password.${NC}"
+    echo -e "${YELLOW}Ensure you are on a trusted local network or behind host loopback port publishing.${NC}"
 fi
-echo ""
-echo -e "${YELLOW}[WARNING] Security Notice: VDI is listening on all interfaces (0.0.0.0) without a password.${NC}"
-echo -e "${YELLOW}Ensure you are on a trusted local network.${NC}"
 echo ""
 echo -e "${YELLOW}Press [q] or [Ctrl+C] to stop the virtual desktop session.${NC}"
 
