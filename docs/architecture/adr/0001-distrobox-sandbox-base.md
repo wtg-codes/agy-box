@@ -1,33 +1,42 @@
-# ADR-0001: Distrobox Sandbox Base
+# ADR-0001: Distrobox Sandbox Base (Amended: Sandbox-First, Workstation Optional)
 
 ## Status
-Accepted
+Superseded in part — amended to **Sandbox-First (Default) with Optional Distrobox Workstation Mode**
+
+> Originally accepted when `agy-box` launched solely through Distrobox. The container runtime architecture has since evolved to make a standalone rootless container sandbox the default, keeping Distrobox as an optional host-integrated workstation mode (`--mode workstation`).
 
 ## Context
-Developers using the `bluefin-wtg` ecosystem and other Linux distributions need a consistent developer workspace that includes the Google Antigravity developer suite, dependencies, CLI, SDK, and CNCF tools. Traditional containerization or virtual machine setups isolate the developer environment completely, which introduces several friction points:
-- Graphical user interface (GUI) applications like Google Chrome and Google Antigravity (Agent UI) cannot render natively on the host desktop.
-- Accessing host files, host configuration, SSH keys, and Git configurations requires manual, complex mount configurations.
-- Inter-process communication (IPC) and local socket sharing between containerized dev tools and the host OS are difficult to set up.
-- Connecting external USB hardware devices (e.g., Android devices via ADB) for hardware debugging is cumbersome.
+Developers across Linux distributions (including immutable/atomic hosts) need a consistent developer workspace that ships the Google Antigravity developer suite, Chrome/Chromium, IDEs (VS Code, Zed), Python/Node runtimes, and CNCF tools.
 
-A solution is needed that provides the safety and reproducibility of containerization while retaining the seamless hardware, file system, and GUI integration of the host operating system.
+Early versions relied exclusively on Distrobox to integrate with the host desktop and home directory. While convenient for native GUI rendering and hardware access, always-on host integration introduced drawbacks:
+- Sharing the host home directory, D-Bus session bus, and SSH agent socket widens the blast radius of untrusted code or agent actions.
+- Requiring Distrobox as a mandatory host dependency adds setup friction on headless servers, Cloud VMs, macOS/Windows container setups, and minimal Linux environments.
+- Host dotfiles and shell profiles can bleed into the container and break reproducibility.
+
+A dual-mode design is needed that defaults to stronger filesystem and session isolation while preserving Distrobox host integration as an explicit opt-in.
 
 ## Decision
-We utilize **Distrobox** on top of a rootless container engine (**Podman** or **Docker**) as the base architecture for the `agy-box` developer sandbox. The container image is layered from the multi-arch Ubuntu toolbox image (`quay.io/toolbx/ubuntu-toolbox:24.04`) via `Containerfile`.
+We build a single multi-arch OCI image (`quay.io/toolbx/ubuntu-toolbox:24.04` base, `linux/amd64` and `linux/arm64`) managed by `agy-box-manager` in **two explicit modes**:
 
-Distrobox manages the container lifecycle and automatically handles:
-1. **Home Directory Bind-Mount**: Mounts the host user's home directory (`~/`) directly into the container to share files, project workspaces, and configuration files.
-2. **GUI Socket Forwarding**: Mounts host X11 and Wayland sockets (`/tmp/.X11-unix` and `$WAYLAND_DISPLAY`) and shares GPU devices (`/dev/dri`) to allow sandbox GUI applications to render natively on the host windowing system.
-3. **Network Sockets Integration**: Configures shared network loops so containerized servers (e.g., the Antigravity API server on port `8080`) can communicate directly with host browsers and IDEs on `localhost`.
-4. **Subsystem and Hardware Sharing**: Automatically forwards audio devices (PipeWire/PulseAudio) and USB devices (`/dev/bus/usb` for Android ADB) to support full hardware and multimedia integration.
+1. **Sandbox Mode (Default — Standalone Rootless Podman/Docker)**
+   - Runs directly on rootless **Podman** or **Docker** without requiring Distrobox.
+   - Uses an isolated persistent home directory at `~/.config/agy-box/homes/<box>` (mounted into `/home/agyuser` via `entrypoint.sh` under `tini`).
+   - Defaults to `AGY_KEYRING_MODE="isolated"` (no host D-Bus keyring forwarding) and `AGY_FORWARD_SSH_AGENT="false"`.
+   - Publishes the noVNC VDI web port on loopback only by default (`-p 127.0.0.1:${vdi_port}:6080`); exposing beyond loopback requires explicit opt-in (`--expose-vdi` or `AGY_VDI_BIND`).
+2. **Workstation Mode (`--mode workstation`, Optional — Distrobox Bridge)**
+   - Uses **Distrobox** on top of rootless Podman/Docker when developers explicitly want tight host desktop integration.
+   - Supports host X11/Wayland socket forwarding, GPU (`/dev/dri`), PipeWire/PulseAudio, and USB device access alongside an isolated box home (`~/.config/agy-box/homes/<box>`).
+   - Defaults to `AGY_KEYRING_MODE="host"` for host D-Bus keyring integration.
+   - Keeps SSH agent forwarding (`SSH_AUTH_SOCK`) **off by default** (`AGY_FORWARD_SSH_AGENT="false"`); requires explicit opt-in (`--forward-ssh-agent`, plus `AGY_PROFILE_SEEDING="true"`).
+   - Shares the host network namespace, so `agy-box-manager desktop` binds `websockify` to `127.0.0.1` by default (opt-in `--expose-vdi` / `AGY_VDI_BIND=0.0.0.0`).
 
 ## Consequences
 ### Trade-offs
 - **What becomes easier**:
-  - Zero-configuration GUI application rendering (e.g., Chrome, Agent UI).
-  - Instant access to host project folders and configuration files without explicit volume mounting.
-  - Seamless hardware debugging with local physical Android devices.
-  - Simplified multi-distribution compatibility (especially on immutable/atomic hosts).
+  - Stronger default isolation: no host home bind-mount, no host D-Bus keyring, no host SSH agent socket, and loopback-only VDI port publishing out of the box.
+  - Fewer mandatory host dependencies: only Podman or Docker is required; Distrobox is optional.
+  - Predictable reproducibility: sandbox environments are insulated from host dotfiles and desktop quirks.
+  - Preserved opt-in ergonomics: workstation mode still offers native Wayland/X11 GUI rendering, audio, and device access when needed.
 - **What becomes harder**:
-  - **Reduced Isolation**: Since the host home directory is mounted inside the container, a malicious process inside the container could modify files in the host home directory. This is mitigated by running the container engine strictly in **rootless mode**.
-  - **Dependency on Host Configs**: Host configuration files (e.g., shell profiles, custom dotfiles) can bleed into the container, potentially causing compatibility or styling conflicts if the container's shell environment differs.
+  - Maintaining and testing two runtime launch paths (`sandbox` and `workstation`) inside `agy-box-manager`.
+  - Developers who want native Wayland/X11 windows or host keyring sharing must explicitly select `--mode workstation` and install Distrobox.

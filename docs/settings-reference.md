@@ -193,22 +193,20 @@ AGY_DEFAULT_MODE="sandbox"
 # Container runtime engine ("podman" or "docker")
 AGY_CONTAINER_MANAGER="podman"
 
-# Keyring credential security mode ("host" or "isolated")
-#   host:     Shares host D-Bus Secret Service in workstation mode for single sign-on
+# Keyring credential security mode ("isolated" default for sandbox, "host" for workstation)
 #   isolated: Unmaps host session bus and uses container-local D-Bus / --password-store=basic
+#   host:     Shares host D-Bus Secret Service in workstation mode for single sign-on
 AGY_KEYRING_MODE="isolated"
-
-# Antigravity agent authentication method ("oauth", "api-key", "service-account")
-AGY_AUTH_METHOD="oauth"
-
-# Default preferred editor inside container ("code", "zed", "none")
-AGY_DEFAULT_IDE="code"
 
 # Host profile seeding ("true" to mount ~/.gitconfig, ~/.ssh, ~/.config/gcloud; "false" for pristine isolation)
 AGY_PROFILE_SEEDING="false"
 
-# Anonymous telemetry opt-in ("false" for privacy-first default)
-AGY_TELEMETRY="false"
+# Forward host SSH agent socket in workstation mode ("true" or "false")
+# Requires AGY_PROFILE_SEEDING="true"; when AGY_PROFILE_SEEDING="false", SSH_AUTH_SOCK is never mounted or exposed
+AGY_FORWARD_SSH_AGENT="false"
+
+# Host bind address for noVNC VDI ("127.0.0.1" loopback-only default; "0.0.0.0" exposes unauthenticated VDI)
+AGY_VDI_BIND="127.0.0.1"
 ```
 
 ### Schema & Property Reference
@@ -217,11 +215,10 @@ AGY_TELEMETRY="false"
 | :--- | :--- | :--- | :--- | :--- |
 | `AGY_DEFAULT_MODE` | `string` | `"sandbox"`, `"workstation"` | `"sandbox"` | Default isolation mode for `install` and `dev`. `"sandbox"` runs standalone via rootless Podman or Docker without requiring `distrobox`; `"workstation"` integrates with host Wayland/X11 and D-Bus via Distrobox. |
 | `AGY_CONTAINER_MANAGER` | `string` | `"podman"`, `"docker"` | Auto-detected (`"podman"` if available, else `"docker"`) | The container runtime engine used to manage `agy-box` containers. Honored whenever `$DBX_CONTAINER_MANAGER` is not explicitly set in the host environment. |
-| `AGY_KEYRING_MODE` | `string` | `"host"`, `"isolated"` | `"isolated"` (`sandbox`) / `"host"` (`workstation`) | Keyring credential storage mode. In `"host"` mode (Workstation), the container shares the host's D-Bus Secret Service (GNOME Keyring / KWallet). In `"isolated"` mode, the host session bus is unmapped and browser/Electron wrappers fall back to container-local `--password-store=basic` for air-gapped credential isolation. |
-| `AGY_AUTH_METHOD` | `string` | `"oauth"`, `"api-key"`, `"service-account"` | `"oauth"` | Authentication flow used for Google Antigravity services and models. `"oauth"` provides zero-config browser sign-in on first launch. |
-| `AGY_DEFAULT_IDE` | `string` | `"code"`, `"zed"`, `"none"` | `"code"` | The default editor to open when entering interactive workspace sessions or launching from the desktop. |
-| `AGY_PROFILE_SEEDING` | `string` | `"true"`, `"false"` | `"false"` | When set to `"true"`, mounts host `~/.gitconfig`, `~/.ssh`, and `~/.config/gcloud` into the container as read-only volumes. When set to `"false"`, launches pristine, empty profile directories for maximum privacy. |
-| `AGY_TELEMETRY` | `string` | `"true"`, `"false"` | `"false"` | Global telemetry opt-in. Kept disabled (`"false"`) by default. |
+| `AGY_KEYRING_MODE` | `string` | `"host"`, `"isolated"` | `"isolated"` (`sandbox`) / `"host"` (`workstation`) | Keyring credential storage mode. In `"isolated"` mode (default for `sandbox`), the host session bus is unmapped and browser/Electron wrappers fall back to container-local `--password-store=basic` for air-gapped credential isolation. In `"host"` mode (default for `workstation`), the container shares the host's D-Bus Secret Service (GNOME Keyring / KWallet). |
+| `AGY_PROFILE_SEEDING` | `string` | `"true"`, `"false"` | `"false"` | When set to `"true"`, mounts host `~/.gitconfig`, `~/.ssh`, and `~/.config/gcloud` into the container as read-only volumes. When set to `"false"`, launches pristine, empty profile directories for maximum privacy and blocks host SSH-agent forwarding. |
+| `AGY_FORWARD_SSH_AGENT` | `string` | `"true"`, `"false"` | `"false"` | Workstation-only opt-in to mount host `SSH_AUTH_SOCK` into `/run/ssh-agent` (also configurable via `--forward-ssh-agent`). Disabled by default, and ignored with a warning when `AGY_PROFILE_SEEDING="false"` so the host SSH agent socket is never exposed. |
+| `AGY_VDI_BIND` | `string` | IPv4 address (e.g. `"127.0.0.1"`, `"0.0.0.0"`), `"::1"`, `"::"` | `"127.0.0.1"` | Host bind address for unauthenticated noVNC VDI port publishing (sandbox mode) and `agy-vdi` websockify binding (workstation mode). Defaults to loopback (`127.0.0.1`). Pass `--expose-vdi` to opt in to `0.0.0.0` (prints a security warning). |
 
 ---
 

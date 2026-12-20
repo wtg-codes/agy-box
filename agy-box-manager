@@ -169,6 +169,25 @@ load_resource_limits() {
   fi
 }
 
+is_valid_bind_addr() {
+  local addr="$1"
+  if [[ "$addr" == "::1" || "$addr" == "::" ]]; then
+    return 0
+  fi
+  if [[ "$addr" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+    local o1="${BASH_REMATCH[1]}" o2="${BASH_REMATCH[2]}" o3="${BASH_REMATCH[3]}" o4="${BASH_REMATCH[4]}"
+    if (( 10#$o1 <= 255 && 10#$o2 <= 255 && 10#$o3 <= 255 && 10#$o4 <= 255 )); then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+is_loopback_bind() {
+  local addr="$1"
+  [[ "$addr" == "::1" || "$addr" =~ ^127\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+}
+
 write_config_file() {
   cat <<EOF > "$1"
 # ==============================================================================
@@ -181,17 +200,17 @@ AGY_CONTAINER_ENGINE="$2"
 # Default workspace mode for new boxes ("sandbox" or "workstation")
 AGY_DEFAULT_MODE="$3"
 
-# Keyring credential mode for workstation boxes ("host" or "isolated")
+# Keyring credential mode ("isolated" default for sandbox, "host" for workstation)
 AGY_KEYRING_MODE="$4"
 
-# Default preferred editor inside container ("code", "zed", "none")
-AGY_DEFAULT_IDE="$5"
-
 # Host profile seeding ("true" to mount ~/.gitconfig, ~/.ssh, ~/.config/gcloud read-only)
-AGY_PROFILE_SEEDING="$6"
+AGY_PROFILE_SEEDING="$5"
 
-# Anonymous telemetry opt-in ("false" for privacy-first default)
-AGY_TELEMETRY="false"
+# Forward host SSH agent socket in workstation mode ("true" or "false"; requires AGY_PROFILE_SEEDING="true")
+AGY_FORWARD_SSH_AGENT="$6"
+
+# Host bind address for noVNC VDI ("127.0.0.1" loopback-only default; "0.0.0.0" exposes unauthenticated VDI)
+AGY_VDI_BIND="$7"
 EOF
 }
 
@@ -213,7 +232,7 @@ init_defaults() {
     default_runtime="docker"
   fi
 
-  write_config_file "$config_file" "$default_runtime" "sandbox" "host" "code" "false"
+  write_config_file "$config_file" "$default_runtime" "sandbox" "isolated" "false" "false" "127.0.0.1"
 
   if [ "$silent" != "silent" ] && [ "$silent" != "true" ]; then
     ui_ok "✓ Initialized default configuration at $config_file"
@@ -244,10 +263,9 @@ load_config() {
         AGY_DEFAULT_MODE)      cfg_mode="$val"; AGY_DEFAULT_MODE="$val" ;;
         AGY_PRIMARY_ENGINE)    legacy_primary="$val" ;;
         AGY_KEYRING_MODE)      AGY_KEYRING_MODE="$val" ;;
-        AGY_AUTH_METHOD)       AGY_AUTH_METHOD="$val" ;;
-        AGY_DEFAULT_IDE)       AGY_DEFAULT_IDE="$val" ;;
         AGY_PROFILE_SEEDING)   AGY_PROFILE_SEEDING="$val" ;;
-        AGY_TELEMETRY)         AGY_TELEMETRY="$val" ;;
+        AGY_FORWARD_SSH_AGENT) AGY_FORWARD_SSH_AGENT="$val" ;;
+        AGY_VDI_BIND)          AGY_VDI_BIND="$val" ;;
       esac
     done < "$config_file"
   fi
@@ -266,11 +284,16 @@ load_config() {
 
   : "${AGY_CONTAINER_MANAGER:=podman}"
   : "${AGY_CONTAINER_ENGINE:=$AGY_CONTAINER_MANAGER}"
-  : "${AGY_KEYRING_MODE:=host}"
-  : "${AGY_AUTH_METHOD:=oauth}"
-  : "${AGY_DEFAULT_IDE:=code}"
+  if [ -z "${AGY_KEYRING_MODE:-}" ]; then
+    if [ "$AGY_DEFAULT_MODE" = "workstation" ]; then
+      AGY_KEYRING_MODE="host"
+    else
+      AGY_KEYRING_MODE="isolated"
+    fi
+  fi
   : "${AGY_PROFILE_SEEDING:=false}"
-  : "${AGY_TELEMETRY:=false}"
+  : "${AGY_FORWARD_SSH_AGENT:=false}"
+  : "${AGY_VDI_BIND:=127.0.0.1}"
 
   if [ -z "${DBX_CONTAINER_MANAGER:-}" ] && [ -n "${AGY_CONTAINER_MANAGER:-}" ] && command -v "$AGY_CONTAINER_MANAGER" >/dev/null 2>&1; then
     export DBX_CONTAINER_MANAGER="$AGY_CONTAINER_MANAGER"
@@ -804,6 +827,49 @@ run_step() {
   return "$rc"
 }
 
+run_logged_quiet_stdout() {
+  local start_s=$SECONDS rc=0 cmd_str="$*" err_file
+  local LOG_TARGETS=()
+  collect_log_targets
+  log_write "[$(log_ts)] [CMD] $cmd_str"
+  err_file=$(mktemp "${TMPDIR:-/tmp}/agy-err.XXXXXX" 2>/dev/null || echo "")
+  local had_e=false
+  [[ "$-" == *e* ]] && had_e=true
+  set +e
+  if [ -n "$err_file" ]; then
+    if [ ${#LOG_TARGETS[@]} -gt 0 ]; then
+      "$@" 2>"$err_file" | tee -a "${LOG_TARGETS[@]}" >/dev/null
+      rc=${PIPESTATUS[0]}
+      if [ -s "$err_file" ]; then
+        tee -a "${LOG_TARGETS[@]}" < "$err_file" >/dev/null 2>&1 || true
+      fi
+    else
+      "$@" >/dev/null 2>"$err_file"
+      rc=$?
+    fi
+    if [ "$rc" -ne 0 ] && [ -s "$err_file" ]; then
+      cat "$err_file" >&2
+    fi
+    rm -f "$err_file"
+  else
+    "$@" >/dev/null
+    rc=$?
+  fi
+  $had_e && set -e
+  log_write "[$(log_ts)] [EXIT rc=$rc elapsed=$((SECONDS - start_s))s] $cmd_str"
+  [ "$rc" -ne 0 ] && print_diag_log_hint
+  return "$rc"
+}
+
+_shell_quote_cmd() {
+  local out="" arg escaped
+  for arg in "$@"; do
+    escaped=${arg//\'/\'\\\'\'}
+    out+="'${escaped}' "
+  done
+  printf '%s' "${out% }"
+}
+
 run_step_live() {
   local title=$1
   shift
@@ -820,8 +886,27 @@ run_step_live() {
     local had_e=false
     [[ "$-" == *e* ]] && had_e=true
     set +e
-    "$@" 2>&1 | tee -a "${LOG_TARGETS[@]}"
-    rc=${PIPESTATUS[0]}
+    if [ -t 1 ] && [ "${AGY_NONINTERACTIVE:-0}" != "1" ] && \
+       [ "$(type -t "$1" 2>/dev/null || true)" = "file" ] && \
+       command -v script >/dev/null 2>&1; then
+      local pty_log pty_cmd
+      pty_log=$(mktemp "${TMPDIR:-/tmp}/agy-pty.XXXXXX" 2>/dev/null || echo "")
+      if [ -n "$pty_log" ]; then
+        pty_cmd=$(_shell_quote_cmd "$@")
+        script -qefc "$pty_cmd" "$pty_log"
+        rc=$?
+        if [ -s "$pty_log" ]; then
+          LC_ALL=C sed -E $'s/\x1b\\[[0-9;?]*[ -/]*[@-~]//g; s/\x1b\\][^\x07]*(\x07|\x1b\\\\)//g; s/\r+$//; s/.*\r//; s/\x08//g' "$pty_log" | tee -a "${LOG_TARGETS[@]}" >/dev/null 2>&1 || true
+        fi
+        rm -f "$pty_log"
+      else
+        "$@" 2>&1 | tee -a "${LOG_TARGETS[@]}"
+        rc=${PIPESTATUS[0]}
+      fi
+    else
+      "$@" 2>&1 | tee -a "${LOG_TARGETS[@]}"
+      rc=${PIPESTATUS[0]}
+    fi
     $had_e && set -e
   else
     "$@" || rc=$?
@@ -1004,12 +1089,22 @@ post_install_ready() {
   cmd_status
   local desktop_cmd="agy-box-manager desktop $target"
   [ "$vdi_port" != "6080" ] && desktop_cmd="agy-box-manager desktop $target -p $vdi_port"
-  local msg="🚀 Environment '$target' [$channel · $mode] is running and ready!\n\nNext Steps:\n  • Enter Shell:  agy-box-manager enter $target\n  • Desktop VDI:  $desktop_cmd\n  • View Logs:    agy-box-manager logs $target\n  • View Status:  agy-box-manager status\n  • Clean Up:     agy-box-manager clean $target"
+  local ready_lines=(
+    "🚀 Environment '$target' [$channel · $mode] is running and ready!"
+    ""
+    "Next Steps:"
+    "  • Enter Shell:  agy-box-manager enter $target"
+    "  • Desktop VDI:  $desktop_cmd"
+    "  • View Logs:    agy-box-manager logs $target"
+    "  • View Status:  agy-box-manager status"
+    "  • Clean Up:     agy-box-manager clean $target"
+  )
   echo ""
   if command -v gum >/dev/null 2>&1; then
-    gum style --border rounded --padding "0 2" --border-foreground 46 "$msg"
+    gum style --border rounded --padding "0 2" --border-foreground 46 "${ready_lines[@]}"
   else
-    echo -e "${GREEN}${msg}${NC}\n"
+    printf "${GREEN}%s${NC}\n" "${ready_lines[@]}"
+    echo ""
   fi
   if [ "$enter" = "true" ]; then
     cmd_enter "$target"
@@ -1046,6 +1141,9 @@ cmd_install_official() {
   local seed_ssh=false
   local seed_git=false
   local seed_gcloud=false
+  local forward_ssh_agent="${AGY_FORWARD_SSH_AGENT:-false}"
+  local vdi_bind="${AGY_VDI_BIND:-127.0.0.1}"
+  local expose_vdi=false
   local fresh_home=false
   local reuse_home=false
 
@@ -1093,6 +1191,22 @@ cmd_install_official() {
       --seed-gcloud)
         seed_gcloud=true
         shift
+        ;;
+      --forward-ssh-agent)
+        forward_ssh_agent=true
+        shift
+        ;;
+      --expose-vdi)
+        expose_vdi=true
+        shift
+        ;;
+      --vdi-bind)
+        if [ $# -lt 2 ]; then
+          ui_error "❌ Error: --vdi-bind requires an IP address argument."
+          exit 1
+        fi
+        vdi_bind="$2"
+        shift 2
         ;;
       --fresh|--clean-home)
         fresh_home=true
@@ -1268,14 +1382,27 @@ cmd_install_official() {
     fi
   fi
 
-  write_box_meta "$isolated_home" "$target_name" "$channel" "$branch" "$mode" "$target_image"
-
   local cpu_limit="" memory_limit=""
   load_resource_limits
 
-  local port_offset vdi_port
+  local port_offset vdi_port publish_bind
   port_offset=$(calculate_box_port_offset "$target_name")
   vdi_port=$((6080 + port_offset))
+
+  if [ "$expose_vdi" = "true" ]; then
+    vdi_bind="0.0.0.0"
+  fi
+  if ! is_valid_bind_addr "$vdi_bind"; then
+    ui_error "❌ Error: Invalid VDI bind address '$vdi_bind' (expected IPv4 address such as 127.0.0.1/0.0.0.0, or ::1/::)."
+    exit 1
+  fi
+  publish_bind="$vdi_bind"
+  [[ "$publish_bind" == *:* ]] && publish_bind="[${publish_bind}]"
+  if ! is_loopback_bind "$vdi_bind"; then
+    ui_warn "⚠️  Exposing unauthenticated noVNC VDI on ${publish_bind}:${vdi_port}! Ensure you are on a trusted network or use an SSH tunnel."
+  fi
+
+  write_box_meta "$isolated_home" "$target_name" "$channel" "$branch" "$mode" "$target_image"
 
   if [ "$mode" = "sandbox" ]; then
     if [[ "$target_image" == localhost/* ]] && "$runtime" image inspect "$target_image" >/dev/null 2>&1; then
@@ -1306,7 +1433,7 @@ cmd_install_official() {
       "--label" "agy-box.channel=${channel}"
       "--label" "agy-box.branch=${branch}"
       "--label" "agy-box.mode=sandbox"
-      "-p" "${vdi_port}:6080"
+      "-p" "${publish_bind}:${vdi_port}:6080"
     )
 
     if [ "$runtime" = "podman" ]; then
@@ -1360,14 +1487,18 @@ cmd_install_official() {
       fi
     fi
 
-    if [ "${AGY_KEYRING_MODE:-host}" = "isolated" ]; then
+    if [ "${AGY_KEYRING_MODE:-isolated}" = "isolated" ]; then
       dbx_flags+=("--additional-flags" "--unsetenv=DBUS_SESSION_BUS_ADDRESS")
     fi
     if [ "$runtime" = "docker" ]; then
       dbx_flags+=("--additional-flags" "--user $(id -u):$(id -g)")
     fi
-    if [[ -n "${SSH_AUTH_SOCK:-}" && -S "$SSH_AUTH_SOCK" ]]; then
-      dbx_flags+=("--additional-flags" "-v $SSH_AUTH_SOCK:/run/ssh-agent -e SSH_AUTH_SOCK=/run/ssh-agent")
+    if [ "$forward_ssh_agent" = "true" ]; then
+      if [ "${AGY_PROFILE_SEEDING:-false}" != "true" ]; then
+        ui_warn "⚠️  SSH agent forwarding skipped because AGY_PROFILE_SEEDING=\"false\". Set AGY_PROFILE_SEEDING=\"true\" to allow forwarding."
+      elif [[ -n "${SSH_AUTH_SOCK:-}" && -S "$SSH_AUTH_SOCK" ]]; then
+        dbx_flags+=("--additional-flags" "-v $SSH_AUTH_SOCK:/run/ssh-agent -e SSH_AUTH_SOCK=/run/ssh-agent")
+      fi
     fi
     [ "$systemd" = "true" ] && dbx_flags+=("--init")
     [[ -n "$cpu_limit" ]] && dbx_flags+=("--additional-flags" "--cpus=$cpu_limit")
@@ -1446,7 +1577,15 @@ cmd_build_dev() {
         fwd_args+=("--engine" "$2")
         shift 2
         ;;
-      -s|--systemd|-y|--yes|--enter|--no-enter|--fresh|--reuse-home)
+      --vdi-bind)
+        if [ $# -lt 2 ]; then
+          ui_error "❌ Error: --vdi-bind requires an IP address argument."
+          exit 1
+        fi
+        fwd_args+=("--vdi-bind" "$2")
+        shift 2
+        ;;
+      -s|--systemd|-y|--yes|--enter|--no-enter|--fresh|--reuse-home|--forward-ssh-agent|--expose-vdi)
         fwd_args+=("$1")
         shift
         ;;
@@ -1498,14 +1637,42 @@ cmd_build_dev() {
 }
 
 # --- VDI Desktop Management ---
+_vdi_cleanup_sh() {
+  local mode="${1:-stop}"
+  # shellcheck disable=SC2016
+  local common='
+vdi_pat="^((/usr/bin/|/bin/)?bash )?/usr/local/bin/agy-vdi( |$)"
+proc_pat="^(/usr/bin/)?Xvfb :|^(/usr/bin/)?x11vnc |^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ |^(/usr/bin/)?icewm-session( |$)"
+kill_pat() {
+  sig="$1"; pat="$2"; skip_shells="$3"
+  command -v pgrep >/dev/null 2>&1 || return 0
+  for pid in $(pgrep -f -- "$pat" 2>/dev/null || true); do
+    [ "$pid" = "$$" ] || [ "$pid" = "$PPID" ] && continue
+    if [ "$skip_shells" = "1" ]; then
+      comm=$(cat "/proc/$pid/comm" 2>/dev/null || true)
+      case "$comm" in sh|bash|dash|zsh|ash|ksh|fish|env|sudo|script) continue ;; esac
+    fi
+    kill "-$sig" "$pid" 2>/dev/null || true
+  done
+}
+'
+  if [ "$mode" = "kill" ]; then
+    # shellcheck disable=SC2016
+    printf '%s\nkill_pat KILL "$vdi_pat" 0\nkill_pat KILL "$proc_pat" 1\nrm -f /tmp/.X*-lock /tmp/.X11-unix/X*\n' "$common"
+  else
+    # shellcheck disable=SC2016
+    printf '%s\nkill_pat TERM "$vdi_pat" 0\nkill_pat TERM "$proc_pat" 1\nsleep 0.5\nkill_pat KILL "$proc_pat" 1\nrm -f /tmp/.X*-lock /tmp/.X11-unix/X*\n' "$common"
+  fi
+}
+
 is_vdi_running() {
   local name=$1
   local runtime
   runtime=$(get_runtime 2>/dev/null || echo "podman")
   "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF "$name" || return 1
-  "$runtime" exec --user 0 "$name" pgrep -f '[X]vfb' >/dev/null 2>&1 || return 1
-  "$runtime" exec --user 0 "$name" pgrep -f '[x]11vnc' >/dev/null 2>&1 || return 1
-  "$runtime" exec --user 0 "$name" pgrep -f '[w]ebsockify.*novnc' >/dev/null 2>&1
+  "$runtime" exec --user 0 "$name" pgrep -f '^(/usr/bin/)?Xvfb :' >/dev/null 2>&1 || return 1
+  "$runtime" exec --user 0 "$name" pgrep -f '^(/usr/bin/)?x11vnc ' >/dev/null 2>&1 || return 1
+  "$runtime" exec --user 0 "$name" pgrep -f '^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ ' >/dev/null 2>&1
 }
 
 vdi_ws_ready() {
@@ -1520,7 +1687,7 @@ stop_vdi_session() {
   local runtime
   runtime=$(get_runtime 2>/dev/null || echo "podman")
   set_box_log_context "$name"
-  run_logged_silent "$runtime" exec --user 0 "$name" sh -c 'pkill -TERM -f "[a]gy-vdi|[w]ebsockify|[x]11vnc|[i]cewm-session|[X]vfb" 2>/dev/null || true; sleep 0.5; pkill -KILL -f "[w]ebsockify|[x]11vnc|[X]vfb" 2>/dev/null || true; rm -f /tmp/.X*-lock /tmp/.X11-unix/X*' || true
+  run_logged_silent "$runtime" exec --user 0 "$name" sh -c "$(_vdi_cleanup_sh stop)" || true
   if ! is_vdi_running "$name"; then
     ui_ok "✓ VDI session for '$name' stopped cleanly."
   else
@@ -1609,6 +1776,8 @@ cmd_desktop() {
   local status_action=false
   local detach=false
   local custom_port=""
+  local custom_bind=""
+  local expose_vdi=false
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -1623,6 +1792,18 @@ cmd_desktop() {
       -d|--detach)
         detach=true
         shift
+        ;;
+      --expose-vdi)
+        expose_vdi=true
+        shift
+        ;;
+      -b|--bind)
+        if [ $# -lt 2 ]; then
+          ui_error "❌ Error: --bind requires an IP address argument."
+          exit 1
+        fi
+        custom_bind="$2"
+        shift 2
         ;;
       -p|--port)
         custom_port="$2"
@@ -1687,7 +1868,7 @@ cmd_desktop() {
   if [ "$already_active" = "true" ]; then
     ui_ok "VDI session for '$target_name' is already active on port $vdi_port."
   else
-    run_logged_silent "$runtime" exec --user 0 "$target_name" sh -c 'pkill -KILL -f "[a]gy-vdi|[w]ebsockify|[x]11vnc|[X]vfb" 2>/dev/null || true; rm -f /tmp/.X*-lock /tmp/.X11-unix/X*' || true
+    run_logged_silent "$runtime" exec --user 0 "$target_name" sh -c "$(_vdi_cleanup_sh kill)" || true
 
     local clean_vdi_args=()
     for ((i=0; i<${#vdi_args[@]}; i++)); do
@@ -1715,12 +1896,22 @@ cmd_desktop() {
         done
       fi
 
+      local ws_bind="${custom_bind:-${AGY_VDI_BIND:-127.0.0.1}}"
+      [ "$expose_vdi" = "true" ] && ws_bind="0.0.0.0"
+      if ! is_valid_bind_addr "$ws_bind"; then
+        ui_error "❌ Error: Invalid VDI bind address '$ws_bind' (expected IPv4 address such as 127.0.0.1/0.0.0.0, or ::1/::)."
+        return 1
+      fi
+      if ! is_loopback_bind "$ws_bind"; then
+        ui_warn "⚠️  Exposing unauthenticated noVNC VDI on ${ws_bind}:${vdi_port}! Ensure you are on a trusted network or use an SSH tunnel."
+      fi
+
       local env_flags=(-e HOME="$isolated_home" -e USER="$(id -un 2>/dev/null || echo "${USER:-}")" -e DISTROBOX_HOST_HOME="$HOME" -e AGY_KEYRING_MODE="${AGY_KEYRING_MODE:-host}")
       if [ "${AGY_KEYRING_MODE:-host}" != "isolated" ]; then
         [ -n "${XDG_RUNTIME_DIR:-}" ] && env_flags+=(-e XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR")
         [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && env_flags+=(-e DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS")
         [ -n "${GNOME_KEYRING_CONTROL:-}" ] && env_flags+=(-e GNOME_KEYRING_CONTROL="$GNOME_KEYRING_CONTROL")
-        if [ -n "${SSH_AUTH_SOCK:-}" ]; then
+        if [ "${AGY_FORWARD_SSH_AGENT:-false}" = "true" ] && [ "${AGY_PROFILE_SEEDING:-false}" = "true" ] && [ -n "${SSH_AUTH_SOCK:-}" ]; then
           if [ -e /run/ssh-agent ] || "$runtime" exec "$target_name" test -e /run/ssh-agent 2>/dev/null; then
             env_flags+=(-e SSH_AUTH_SOCK="/run/ssh-agent")
           else
@@ -1730,8 +1921,16 @@ cmd_desktop() {
       fi
 
       echo -e "Starting VDI Virtual Desktop inside ${CYAN}$target_name${NC} (Workstation)..."
-      run_logged "$runtime" exec -d --user "$(id -u):$(id -g)" "${env_flags[@]}" -w "$isolated_home" "$target_name" sh -c "$vdi_launch_cmd" _ -p "$vdi_port" "${clean_vdi_args[@]}"
+      run_logged_quiet_stdout "$runtime" exec -d --user "$(id -u):$(id -g)" "${env_flags[@]}" -w "$isolated_home" "$target_name" sh -c "$vdi_launch_cmd" _ -p "$vdi_port" "${clean_vdi_args[@]}" --bind "$ws_bind"
     else
+      local sb_bind="${custom_bind:-0.0.0.0}"
+      if [ "$expose_vdi" = "true" ]; then
+        ui_warn "⚠️  Host port publishing for sandbox '$target_name' was fixed at creation time; recreate with 'install --expose-vdi' or use an SSH tunnel."
+      fi
+      if ! is_valid_bind_addr "$sb_bind"; then
+        ui_error "❌ Error: Invalid VDI bind address '$sb_bind' (expected IPv4 address such as 127.0.0.1/0.0.0.0, or ::1/::)."
+        return 1
+      fi
       if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ]; then
         run_logged_silent podman unshare chown -R 9000:9000 "$isolated_home" || true
       fi
@@ -1739,7 +1938,7 @@ cmd_desktop() {
         run_step "Starting container '$target_name'..." "$runtime" start "$target_name"
       fi
       echo -e "Starting VDI Virtual Desktop inside ${CYAN}$target_name${NC} (Sandbox)..."
-      run_logged "$runtime" exec -d -e HOME=/home/agyuser -u agyuser -w /home/agyuser "$target_name" sh -c "$vdi_launch_cmd" _ -p 6080 "${clean_vdi_args[@]}"
+      run_logged_quiet_stdout "$runtime" exec -d -e HOME=/home/agyuser -u agyuser -w /home/agyuser "$target_name" sh -c "$vdi_launch_cmd" _ -p 6080 "${clean_vdi_args[@]}" --bind "$sb_bind"
     fi
 
     local vdi_ready=false
@@ -2222,8 +2421,8 @@ cmd_status() {
 
   if [ ${#all_boxes[@]} -gt 0 ]; then
     echo -e "\n${CYAN}Managed Environments:${NC}"
-    printf "  %-26s %-8s %-12s %-10s %-10s %s\n" "NAME" "CHANNEL" "MODE" "STATUS" "VDI PORT" "HOME PATH"
-    printf "  %-26s %-8s %-12s %-10s %-10s %s\n" "----" "-------" "----" "------" "--------" "---------"
+    printf "  %-20s %-7s %-11s %-7s %-6s %s\n" "NAME" "CHANNEL" "MODE" "STATUS" "PORT" "HOME PATH"
+    printf "  %-20s %-7s %-11s %-7s %-6s %s\n" "----" "-------" "----" "------" "----" "---------"
 
     for b in "${all_boxes[@]}"; do
       local ch md status="stopped" vdi_port h
@@ -2232,7 +2431,14 @@ cmd_status() {
       is_container_running "$b" "$runtime" && status="running"
       vdi_port=$((6080 + $(calculate_box_port_offset "$b")))
       h=$(get_box_home "$b")
-      printf "  %-26s %-8s %-12s %-10s %-10s %s\n" "$b" "$ch" "$md" "$status" "$vdi_port" "$h"
+      if [ -n "${HOME:-}" ]; then
+        if [ "$h" = "$HOME" ]; then
+          h="~"
+        elif [[ "$h" == "$HOME/"* ]]; then
+          h="~${h#"$HOME"}"
+        fi
+      fi
+      printf "  %-20s %-7s %-11s %-7s %-6s %s\n" "$b" "$ch" "$md" "$status" "$vdi_port" "$h"
     done
   else
     if command -v gum >/dev/null 2>&1; then
@@ -2258,13 +2464,16 @@ cmd_status() {
 
   if [ ${#orphaned_homes[@]} -gt 0 ]; then
     echo -e "\n${YELLOW}Preserved Data Directories (No Active Container):${NC}"
-    printf "  %-26s %-10s %s\n" "BOX NAME" "SIZE" "PATH"
-    printf "  %-26s %-10s %s\n" "--------" "----" "----"
+    printf "  %-20s %-7s %s\n" "BOX NAME" "SIZE" "PATH"
+    printf "  %-20s %-7s %s\n" "--------" "----" "----"
     for ob in "${orphaned_homes[@]}"; do
       local d="$homes_dir/$ob"
-      local sz
+      local sz d_disp="$d"
       sz=$(du -sh "$d" 2>/dev/null | cut -f1 || echo "N/A")
-      printf "  %-26s %-10s %s\n" "$ob" "$sz" "$d"
+      if [ -n "${HOME:-}" ] && [[ "$d_disp" == "$HOME/"* ]]; then
+        d_disp="~${d_disp#"$HOME"}"
+      fi
+      printf "  %-20s %-7s %s\n" "$ob" "$sz" "$d_disp"
     done
     echo -e "\n${DIM}Tip: Run 'agy-box-manager clean <name> --purge' to remove preserved data.${NC}"
   fi
@@ -2332,7 +2541,8 @@ cmd_doctor() {
 
   echo "  Host OS:                   $os_name ($kernel_arch)"
   echo "  Default Mode:              ${AGY_DEFAULT_MODE:-sandbox}"
-  echo "  Keyring Mode:              ${AGY_KEYRING_MODE:-host}"
+  echo "  Keyring Mode:              ${AGY_KEYRING_MODE:-isolated}"
+  echo "  VDI Bind Address:          ${AGY_VDI_BIND:-127.0.0.1}"
   echo "  Log Directory:             $(get_log_dir)"
 
   echo -e "\n${BLUE}[ Managed Boxes ]${NC}"
@@ -3015,10 +3225,10 @@ Usage: $0 [command] [options]
 
 Commands:
   (none)                    Launch interactive TUI
-  install [opts]            Create a new stable box (-m sandbox|workstation, -i <img>, -n <name>, -y)
+  install [opts]            Create a new stable box (-m sandbox|workstation, -i <img>, -n <name>, --expose-vdi, --forward-ssh-agent, -y)
   dev [opts]                Build box from local repo (main -> stable, other branches -> dev)
   enter [box|stable|dev]    Enter box shell (auto-selects when 1 box is installed)
-  desktop [box|stable|dev]  Launch VDI Web Desktop (-p <port>, -r <WxH>, -d, --stop, --status)
+  desktop [box|stable|dev]  Launch VDI Web Desktop (-p <port>, -b <addr>, --expose-vdi, -r <WxH>, -d, --stop, --status)
   logs [box] [opts]         View diagnostic logs (-n N, -f, --vdi, --setup, --doctor, --toolchain, --manager)
   status                    List all managed AGY Boxes, channels, ports, and homes
   doctor (alias: check)     Run host and container health diagnostics

@@ -1,20 +1,20 @@
 flowchart LR
-    subgraph Sandbox ["agy-box Distrobox / Sandbox Container"]
-        SDK["fa:fa-cubes Antigravity Python SDK<br>('google-antigravity')"]
-        CLI["fa:fa-terminal Antigravity CLI<br>('~/.local/bin/agy')"]
-        Editors["fa:fa-code VS Code, Zed & JetBrains<br>('code', 'zed', 'agy-install-ide')"]
+    subgraph Sandbox ["agy-box Container (Sandbox Default / Workstation Optional)"]
+        SDK["fa:fa-cubes Antigravity Python SDK & Google ADK<br>('/opt/agy-python')"]
+        CLI["fa:fa-terminal Antigravity CLI<br>('/usr/local/bin/agy')"]
+        Editors["fa:fa-code VS Code & Zed<br>('code', 'zed' with Antigravity extensions)"]
         AgentUI["fa:fa-window-restore Google Antigravity (Agent UI)<br>('/usr/local/bin/antigravity')"]
-        Chrome["fa:fa-chrome Google Chrome<br>('google-chrome-stable')"]
-        
-        SDK -->|"Local Host API Calls (Port 8080)"| AgentUI
-        CLI -->|"WebSocket Communication"| AgentUI
-        Editors -->|"Antigravity Extension / Plugin"| AgentUI
-        AgentUI -->|"Chrome DevTools Protocol (CDP)"| Chrome
+        Chrome["fa:fa-chrome Google Chrome (amd64) / Chromium (arm64)<br>('google-chrome-stable' wrapper)"]
+
+        SDK -->|"Local HTTP API (Port 8080)"| AgentUI
+        CLI -->|"WebSocket Loop"| AgentUI
+        Editors -->|"Antigravity Extension"| AgentUI
+        AgentUI -->|"Chrome DevTools Protocol (Port 9222)"| Chrome
     end
-    
+
     subgraph External ["External Services"]
         GCS["fa:fa-cloud Google Cloud Services <br> (Vertex / Gemini API)"]
-        GH["fa:fa-brands fa-github GitHub API <br> (Lab Submission)"]
+        GH["fa:fa-brands fa-github GitHub API"]
     end
 
     AgentUI --> GCS

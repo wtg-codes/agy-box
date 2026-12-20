@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>agy-box — Antigravity Dev Box &amp; Interactive User Guide</title>
-    <meta name="description" content="agy-box is the declarative Distrobox workspace container for AI agent development. Four Antigravity products, modern IDEs (VS Code, Zed, JetBrains), and zero setup friction.">
+    <meta name="description" content="agy-box is a sandbox-first rootless OCI container workspace for AI agent development (Ubuntu 24.04 LTS, amd64/arm64) with Google Antigravity, VS Code, Zed, Chrome/Chromium, CNCF tools, and a loopback noVNC VDI desktop.">
     <meta name="theme-color" content="#0f172a">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📦</text></svg>">
 
@@ -53,7 +53,7 @@
             <a href="#top" class="flex items-center gap-2 text-white font-bold text-base hover:text-indigo-400 transition-colors flex-shrink-0">
                 <span class="text-xl">📦</span>
                 <span>agy-box</span>
-                <span class="text-xs font-mono font-normal bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 rounded border border-indigo-500/30">v0.6.0</span>
+                <span class="text-xs font-mono font-normal bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 rounded border border-indigo-500/30">v0.8.0</span>
             </a>
 
             <!-- Desktop Nav Links -->
@@ -120,7 +120,7 @@
                 </h1>
                 <p class="text-slate-400 mt-2 text-lg">Interactive User Guide &amp; Container Architecture</p>
                 <p class="text-slate-500 text-sm mt-1">
-                    v0.6.0 · by <a href="https://github.com/wtg-codes" class="text-indigo-400 hover:text-indigo-300 transition-colors">wtg-codes</a>
+                    v0.8.0 · by <a href="https://github.com/wtg-codes" class="text-indigo-400 hover:text-indigo-300 transition-colors">wtg-codes</a>
                 </p>
                 <div class="flex flex-wrap justify-center gap-2 mt-4 no-print">
                     <img src="https://img.shields.io/github/actions/workflow/status/wtg-codes/agy-box/ci.yml?branch=main&label=CI&logo=github&style=flat-square" alt="CI Status" class="h-5">
@@ -157,7 +157,7 @@
                 </div>
                 <div class="mt-3 flex items-center gap-2 text-slate-400 text-xs bg-slate-900/60 p-3 rounded-lg border border-slate-800">
                     <i data-lucide="info" class="w-4 h-4 text-indigo-400 flex-shrink-0"></i>
-                    <span>Next step: Select <strong class="text-white">"Install CLI Globally"</strong> in the interactive menu to add <code class="text-emerald-400 font-mono">agy-box-manager</code> and <code class="text-emerald-400 font-mono">agy</code> directly to your host's <code class="text-slate-300 font-mono">~/.local/bin</code>.</span>
+                    <span>Next step: Select <strong class="text-white">"Install CLI Globally (~/.local/bin)"</strong> in System Tools to add <code class="text-emerald-400 font-mono">agy-box-manager</code> to your host's <code class="text-slate-300 font-mono">~/.local/bin</code> — zero shell RC mutations and zero host <code class="text-slate-300 font-mono">~/.local/bin/agy</code> overwrites.</span>
                 </div>
             </section>
 
@@ -182,11 +182,11 @@
                     </div>
                     <div class="flex items-start gap-3">
                         <i data-lucide="layers" class="w-5 h-5 text-indigo-400 mt-0.5 flex-shrink-0"></i>
-                        <div><span class="text-white font-medium">Distrobox:</span> <span class="text-slate-400 text-sm">Host-integrated container manager (preinstalled on Bluefin / Universal Blue; install it with your distro package manager elsewhere)</span></div>
+                        <div><span class="text-white font-medium">Distrobox <span class="text-slate-500 text-xs font-normal">(optional)</span>:</span> <span class="text-slate-400 text-sm">Required only for optional <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">--mode workstation</code> host integration. Default <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">--mode sandbox</code> runs standalone on Podman or Docker.</span></div>
                     </div>
                     <div class="flex items-start gap-3">
                         <i data-lucide="palette" class="w-5 h-5 text-indigo-400 mt-0.5 flex-shrink-0"></i>
-                        <div><span class="text-white font-medium">Gum:</span> <span class="text-slate-400 text-sm">Charm interactive TUI toolkit (installed via Homebrew when available, otherwise install instructions are shown)</span></div>
+                        <div><span class="text-white font-medium">Gum <span class="text-slate-500 text-xs font-normal">(optional)</span>:</span> <span class="text-slate-400 text-sm">Powers the interactive TUI menu (all CLI subcommands run without it; installed via Homebrew when available, otherwise install instructions are shown).</span></div>
                     </div>
                 </div>
                 <details class="mt-4 group">
@@ -222,10 +222,10 @@
                 <div class="bg-slate-900 rounded-xl p-4 border border-slate-700 mb-6">
                     <div class="mermaid">
 flowchart LR
-    A["agy-box Workspace"] --> B["Way 1: Native Host Windows<br>(Wayland / X11 GUI)"]
-    A --> C["Way 2: Web VDI Desktop<br>(localhost:6080 noVNC)"]
-    A --> D["Way 3: Modern IDEs<br>(VS Code, Zed, JetBrains)"]
-    A --> E["Way 4: Terminal Shim<br>(Direct host ~/.local/bin/agy)"]
+    A["agy-box Fleet"] --> B["Way 1: Web VDI Desktop<br>(127.0.0.1:6080 noVNC)"]
+    A --> C["Way 2: Sandbox Shell<br>(Default — Podman/Docker)"]
+    A --> D["Way 3: Native Host Windows<br>(Optional --mode workstation)"]
+    A --> E["Way 4: Pre-Baked IDEs<br>(VS Code &amp; Zed)"]
     classDef default fill:#1e293b,stroke:#4f46e5,stroke-width:1.5px,color:#e2e8f0;
     classDef highlight fill:#312e81,stroke:#6366f1,stroke-width:2px,color:#ffffff;
     class A highlight;
@@ -239,14 +239,14 @@ flowchart LR
                         <div>
                             <div class="flex items-center gap-2.5 mb-2">
                                 <span class="w-6 h-6 rounded-full bg-indigo-500/20 text-indigo-400 font-bold text-xs flex items-center justify-center border border-indigo-500/30">1</span>
-                                <h3 class="text-white font-semibold">Native Host Window Integration</h3>
+                                <h3 class="text-white font-semibold">Browser-Based Web VDI Desktop</h3>
                             </div>
                             <p class="text-slate-400 text-xs mb-3">
-                                Best for desktop Linux (Fedora, Ubuntu, Arch, Bluefin). Graphical applications (`antigravity`, `code`, `google-chrome`) render seamlessly on your host desktop via Wayland/X11 socket forwarding with GPU acceleration and shared clipboard.
+                                Works everywhere — headless servers, cloud VMs, laptops, or ChromeOS. Launches an IceWM desktop in your browser on loopback <code class="text-slate-300 font-mono">127.0.0.1:6080</code> by default (pass <code class="text-slate-300 font-mono">--expose-vdi</code> only when explicitly needed).
                             </p>
                         </div>
                         <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800 font-mono text-xs text-emerald-400">
-                            agy-box-manager enter
+                            agy-box-manager desktop
                         </div>
                     </div>
 
@@ -255,14 +255,14 @@ flowchart LR
                         <div>
                             <div class="flex items-center gap-2.5 mb-2">
                                 <span class="w-6 h-6 rounded-full bg-indigo-500/20 text-indigo-400 font-bold text-xs flex items-center justify-center border border-indigo-500/30">2</span>
-                                <h3 class="text-white font-semibold">Browser-Based Web VDI Desktop</h3>
+                                <h3 class="text-white font-semibold">Isolated Sandbox Shell (Default)</h3>
                             </div>
                             <p class="text-slate-400 text-xs mb-3">
-                                Perfect for headless servers, remote cloud instances, ChromeOS, or iPads. Launches an ultra-responsive IceWM desktop accessible from any browser at <code class="text-slate-300 font-mono">http://localhost:6080</code> with no local dependencies.
+                                Every box runs standalone on rootless Podman or Docker with its own peer home under <code class="text-slate-300 font-mono">~/.config/agy-box/homes/&lt;box&gt;</code>, isolated credentials (<code class="text-slate-300 font-mono">AGY_KEYRING_MODE="isolated"</code>), and zero host dotfile edits.
                             </p>
                         </div>
                         <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800 font-mono text-xs text-emerald-400">
-                            agy-box-manager desktop
+                            agy-box-manager enter
                         </div>
                     </div>
 
@@ -271,14 +271,14 @@ flowchart LR
                         <div>
                             <div class="flex items-center gap-2.5 mb-2">
                                 <span class="w-6 h-6 rounded-full bg-indigo-500/20 text-indigo-400 font-bold text-xs flex items-center justify-center border border-indigo-500/30">3</span>
-                                <h3 class="text-white font-semibold">Modern IDE Integration</h3>
+                                <h3 class="text-white font-semibold">Native Host Windows (Optional)</h3>
                             </div>
                             <p class="text-slate-400 text-xs mb-3">
-                                Code directly inside the container with your editor of choice. Visual Studio Code and Zed are pre-baked with Antigravity extensions; JetBrains IDEs are installable on-demand via <code class="text-slate-300 font-mono">agy-install-ide</code>.
+                                Pass <code class="text-slate-300 font-mono">--mode workstation</code> on desktop Linux with Distrobox installed to forward Wayland/X11, audio, and host D-Bus SecretService (<code class="text-slate-300 font-mono">AGY_KEYRING_MODE="host"</code>). SSH agent forwarding stays off unless <code class="text-slate-300 font-mono">--forward-ssh-agent</code> is set.
                             </p>
                         </div>
                         <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800 font-mono text-xs text-emerald-400">
-                            code . &nbsp;or&nbsp; zed .
+                            agy-box-manager install --mode workstation
                         </div>
                     </div>
 
@@ -287,14 +287,14 @@ flowchart LR
                         <div>
                             <div class="flex items-center gap-2.5 mb-2">
                                 <span class="w-6 h-6 rounded-full bg-indigo-500/20 text-indigo-400 font-bold text-xs flex items-center justify-center border border-indigo-500/30">4</span>
-                                <h3 class="text-white font-semibold">Pure Terminal Workflow &amp; Host Shim</h3>
+                                <h3 class="text-white font-semibold">Pre-Baked Modern IDEs</h3>
                             </div>
                             <p class="text-slate-400 text-xs mb-3">
-                                You don't need to manually enter the container. `agy-box-manager` exports a lightweight shim to <code class="text-slate-300 font-mono">~/.local/bin/agy</code> so you can invoke agents directly from your normal host shell.
+                                Visual Studio Code and Zed are pre-baked inside the container alongside Google Antigravity, Chrome/Chromium, and <code class="text-slate-300 font-mono">agy</code> CLI. Zero host binary shadowing.
                             </p>
                         </div>
                         <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800 font-mono text-xs text-emerald-400">
-                            agy "Generate unit tests"
+                            code . &nbsp;or&nbsp; zed .
                         </div>
                     </div>
                 </div>
@@ -310,7 +310,7 @@ flowchart LR
                     </div>
                     <div>
                         <h2 class="text-xl font-bold text-white">Modern IDE Deep Dive</h2>
-                        <p class="text-slate-500 text-xs">Pre-baked and on-demand editor integrations with Antigravity plugins</p>
+                        <p class="text-slate-500 text-xs">Pre-baked VS Code and Zed editors with Antigravity extension configuration</p>
                     </div>
                 </div>
 
@@ -322,9 +322,6 @@ flowchart LR
                     <button onclick="switchIde('zed')" id="tab-ide-zed" class="ide-tab bg-slate-800 hover:bg-slate-700 text-slate-300 px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
                         <i data-lucide="zap" class="w-4 h-4"></i>Zed Editor
                     </button>
-                    <button onclick="switchIde('jetbrains')" id="tab-ide-jetbrains" class="ide-tab bg-slate-800 hover:bg-slate-700 text-slate-300 px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
-                        <i data-lucide="terminal-square" class="w-4 h-4"></i>JetBrains
-                    </button>
                 </div>
 
                 <!-- IDE Content Panes -->
@@ -335,14 +332,14 @@ flowchart LR
                             <i data-lucide="code-2" class="w-5 h-5 text-indigo-400"></i>
                             Visual Studio Code (Pre-Baked)
                         </h3>
-                        <span class="text-xs bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/30 font-medium">Bake in Box</span>
+                        <span class="text-xs bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/30 font-medium">Baked in Box</span>
                     </div>
                     <p class="text-slate-400 text-sm">
                         Installed directly from Microsoft's official APT repository (<code class="text-slate-300 font-mono">packages.microsoft.com</code>) for both <strong class="text-white">amd64</strong> and <strong class="text-white">arm64</strong>.
                     </p>
                     <ul class="text-xs text-slate-300 space-y-1.5 list-disc list-inside">
-                        <li><strong class="text-white">Container Wrapper:</strong> Wrapped with unprivileged container safety flags (<code class="text-emerald-400 font-mono">--disable-dev-shm-usage --no-sandbox</code>) for flawless rendering.</li>
-                        <li><strong class="text-white">Antigravity Extension:</strong> Pre-installed automatically via <code class="text-emerald-400 font-mono">Google.antigravity</code>.</li>
+                        <li><strong class="text-white">Container Wrapper:</strong> Wrapped with <code class="text-emerald-400 font-mono">--disable-dev-shm-usage --no-sandbox</code> and automatic <code class="text-emerald-400 font-mono">--password-store=basic</code> fallback when isolated or without SecretService.</li>
+                        <li><strong class="text-white">Antigravity Extension:</strong> Recommended via <code class="text-slate-300 font-mono">/etc/skel/.vscode/extensions.json</code> (<code class="text-emerald-400 font-mono">Google.google-antigravity</code>); install in user space via <code class="text-emerald-400 font-mono">agy-install-toolchain</code> or <code class="text-emerald-400 font-mono">agy-box-manager update --ides</code>.</li>
                         <li><strong class="text-white">Desktop Shortcut:</strong> Pre-configured icon on the IceWM VDI desktop.</li>
                     </ul>
                     <div class="bg-slate-900 p-3 rounded-lg border border-slate-800 flex items-center justify-between">
@@ -356,12 +353,12 @@ flowchart LR
                     <div class="flex items-center justify-between">
                         <h3 class="text-white font-bold text-base flex items-center gap-2">
                             <i data-lucide="zap" class="w-5 h-5 text-amber-400"></i>
-                            Zed Editor (High Performance Rust IDE)
+                            Zed Editor v1.33.0 (High Performance Rust IDE)
                         </h3>
-                        <span class="text-xs bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/30 font-medium">Bake in Box</span>
+                        <span class="text-xs bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/30 font-medium">Baked in Box</span>
                     </div>
                     <p class="text-slate-400 text-sm">
-                        Ultra-fast native binary directly from Zed Industries release channels, supporting high-DPI Wayland and X11 forwarding.
+                        Pinned, SHA-256 checksum-verified native binary (<code class="text-slate-300 font-mono">v1.33.0</code>) from Zed Industries releases, supporting Wayland and X11 forwarding.
                     </p>
                     <ul class="text-xs text-slate-300 space-y-1.5 list-disc list-inside">
                         <li><strong class="text-white">Declarative Configuration:</strong> Pre-configured in <code class="text-slate-300 font-mono">~/.config/zed/settings.json</code> with:
@@ -372,32 +369,6 @@ flowchart LR
                     <div class="bg-slate-900 p-3 rounded-lg border border-slate-800 flex items-center justify-between">
                         <code class="text-emerald-400 font-mono text-xs">zed /path/to/project</code>
                         <span class="text-slate-500 text-xs font-sans">Binary installed in /usr/local/bin/zed</span>
-                    </div>
-                </div>
-
-                <!-- Pane 3: JetBrains -->
-                <div id="pane-ide-jetbrains" class="ide-pane hidden space-y-3 bg-slate-800/70 p-5 rounded-xl border border-slate-700">
-                    <div class="flex items-center justify-between">
-                        <h3 class="text-white font-bold text-base flex items-center gap-2">
-                            <i data-lucide="terminal-square" class="w-5 h-5 text-rose-400"></i>
-                            JetBrains IDEs (IntelliJ IDEA &amp; PyCharm)
-                        </h3>
-                        <span class="text-xs bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded border border-amber-500/30 font-medium">On-Demand (~2.5 GB saved)</span>
-                    </div>
-                    <p class="text-slate-400 text-sm">
-                        To keep base image download times blazingly fast, JetBrains IDEs are installed on-demand via a dedicated container helper script.
-                    </p>
-                    <ul class="text-xs text-slate-300 space-y-1.5 list-disc list-inside">
-                        <li><strong class="text-white">Automated Setup:</strong> Unpacks directly to <code class="text-slate-300 font-mono">$HOME/.local/share/JetBrains/</code> and creates desktop launcher shortcuts.</li>
-                        <li><strong class="text-white">Plugin Registration:</strong> Automatically registers the Antigravity agent plugin.</li>
-                    </ul>
-                    <div class="space-y-2">
-                        <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800 font-mono text-xs text-emerald-400">
-                            agy-install-ide intellij &nbsp;&nbsp;# Install IntelliJ IDEA Community
-                        </div>
-                        <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800 font-mono text-xs text-emerald-400">
-                            agy-install-ide pycharm &nbsp;&nbsp;&nbsp;# Install PyCharm Community
-                        </div>
                     </div>
                 </div>
 
@@ -418,22 +389,15 @@ flowchart LR
                                 <td class="px-3 py-2 text-white font-medium">VS Code</td>
                                 <td class="px-3 py-2 text-slate-400">Microsoft APT repo</td>
                                 <td class="px-3 py-2 text-emerald-400">Fast</td>
-                                <td class="px-3 py-2 text-slate-300">Pre-installed</td>
+                                <td class="px-3 py-2 text-slate-300">Recommended (<code class="font-mono text-emerald-400">Google.google-antigravity</code>)</td>
                                 <td class="px-3 py-2 font-mono text-emerald-400">code .</td>
                             </tr>
                             <tr class="hover:bg-slate-800/40">
                                 <td class="px-3 py-2 text-white font-medium">Zed Editor</td>
-                                <td class="px-3 py-2 text-slate-400">Native binary</td>
+                                <td class="px-3 py-2 text-slate-400">Pinned tarball (<code class="font-mono">v1.33.0</code>)</td>
                                 <td class="px-3 py-2 text-emerald-400">Instant (Rust)</td>
                                 <td class="px-3 py-2 text-slate-300">Auto-configured</td>
                                 <td class="px-3 py-2 font-mono text-emerald-400">zed .</td>
-                            </tr>
-                            <tr class="hover:bg-slate-800/40">
-                                <td class="px-3 py-2 text-white font-medium">JetBrains</td>
-                                <td class="px-3 py-2 text-slate-400">On-demand installer</td>
-                                <td class="px-3 py-2 text-amber-400">Moderate (JVM)</td>
-                                <td class="px-3 py-2 text-slate-300">Auto-registered</td>
-                                <td class="px-3 py-2 font-mono text-emerald-400">agy-install-ide</td>
                             </tr>
                         </tbody>
                     </table>
@@ -497,17 +461,17 @@ flowchart LR
                         </div>
                     </div>
 
-                    <!-- Auth 4: Isolated Keyring -->
+                    <!-- Auth 4: Mode-Aware Keyring -->
                     <div class="bg-slate-800/80 rounded-xl p-5 border border-slate-700 space-y-2.5">
                         <div class="flex items-center gap-2 text-emerald-400 font-semibold text-sm">
                             <i data-lucide="shield" class="w-4 h-4"></i>
-                            Isolated Keyring Mode
+                            Mode-Aware Keyring Isolation
                         </div>
                         <p class="text-slate-400 text-xs">
-                            Keep agent tokens and API keys quarantined in a container-local encrypted keyring instead of your host D-Bus Secret Service.
+                            Defaults to <code class="text-emerald-400 font-mono">isolated</code> in sandbox mode (<code class="text-slate-300 font-mono">--password-store=basic</code> fallback; no host D-Bus or SSH agent mounted) and <code class="text-emerald-400 font-mono">host</code> in optional workstation mode.
                         </p>
                         <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800 text-xs font-mono text-emerald-400">
-                            AGY_KEYRING_MODE="isolated" &nbsp;&nbsp;# ~/.config/agy-box/config.env
+                            AGY_KEYRING_MODE="isolated" &nbsp;&nbsp;# default for --mode sandbox
                         </div>
                     </div>
                 </div>
@@ -534,37 +498,37 @@ flowchart LR
                     <div class="bg-slate-800/80 rounded-xl p-5 border border-slate-700 hover:border-indigo-500/40 transition-colors">
                         <div class="flex items-center gap-2.5 mb-2">
                             <i data-lucide="monitor" class="w-5 h-5 text-indigo-400"></i>
-                            <h3 class="text-white font-semibold">GUI Forwarding</h3>
+                            <h3 class="text-white font-semibold">Optional GUI Forwarding</h3>
                         </div>
-                        <p class="text-slate-400 text-sm">X11/Wayland socket forwarding with GPU passthrough. Graphical apps render natively on your host desktop.</p>
+                        <p class="text-slate-400 text-sm">In optional <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">--mode workstation</code> (Distrobox), X11/Wayland sockets and GPU devices forward natively to your host desktop.</p>
                     </div>
                     <div class="bg-slate-800/80 rounded-xl p-5 border border-slate-700 hover:border-indigo-500/40 transition-colors">
                         <div class="flex items-center gap-2.5 mb-2">
                             <i data-lucide="key-round" class="w-5 h-5 text-indigo-400"></i>
-                            <h3 class="text-white font-semibold">Keyring Forwarding</h3>
+                            <h3 class="text-white font-semibold">Mode-Aware Keyring</h3>
                         </div>
-                        <p class="text-slate-400 text-sm">D-Bus session bus forwarded from host. GNOME Keyring credentials accessible inside the container.</p>
+                        <p class="text-slate-400 text-sm">Sandbox mode defaults to <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">isolated</code> (<code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">--password-store=basic</code>); workstation mode defaults to <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">host</code> D-Bus SecretService.</p>
                     </div>
                     <div class="bg-slate-800/80 rounded-xl p-5 border border-slate-700 hover:border-indigo-500/40 transition-colors">
                         <div class="flex items-center gap-2.5 mb-2">
                             <i data-lucide="globe" class="w-5 h-5 text-indigo-400"></i>
-                            <h3 class="text-white font-semibold">VDI Web Desktop</h3>
+                            <h3 class="text-white font-semibold">Loopback VDI Desktop</h3>
                         </div>
-                        <p class="text-slate-400 text-sm">noVNC HTML5 virtual desktop for headless servers. Full IceWM desktop accessible from any browser.</p>
+                        <p class="text-slate-400 text-sm">IceWM + noVNC HTML5 desktop bound to <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">127.0.0.1:6080</code> by default (<code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">--expose-vdi</code> opt-in).</p>
                     </div>
                     <div class="bg-slate-800/80 rounded-xl p-5 border border-slate-700 hover:border-indigo-500/40 transition-colors">
                         <div class="flex items-center gap-2.5 mb-2">
                             <i data-lucide="shield-check" class="w-5 h-5 text-indigo-400"></i>
-                            <h3 class="text-white font-semibold">Security Audits</h3>
+                            <h3 class="text-white font-semibold">Non-Blocking Diagnostics</h3>
                         </div>
-                        <p class="text-slate-400 text-sm">Automated privilege boundary checks, port binding scans, and file permission hardening on first launch.</p>
+                        <p class="text-slate-400 text-sm"><code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">agy-doctor</code> runs fast timeout-guarded toolchain, keyring, and MCP credential hygiene checks without blocking login.</p>
                     </div>
                     <div class="bg-slate-800/80 rounded-xl p-5 border border-slate-700 hover:border-indigo-500/40 transition-colors">
                         <div class="flex items-center gap-2.5 mb-2">
                             <i data-lucide="copy" class="w-5 h-5 text-indigo-400"></i>
-                            <h3 class="text-white font-semibold">Profile Seeding</h3>
+                            <h3 class="text-white font-semibold">Peer Multi-Box Fleet</h3>
                         </div>
-                        <p class="text-slate-400 text-sm">One-time copy of Chrome, Antigravity, and IDE settings from your host. Seed once, diverge forever.</p>
+                        <p class="text-slate-400 text-sm">Every box gets a permanent two-word name and isolated home at <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">~/.config/agy-box/homes/&lt;box&gt;</code> with zero host dotfile edits.</p>
                     </div>
                     <div class="bg-slate-800/80 rounded-xl p-5 border border-slate-700 hover:border-indigo-500/40 transition-colors">
                         <div class="flex items-center gap-2.5 mb-2">
@@ -578,7 +542,7 @@ flowchart LR
                             <i data-lucide="server" class="w-5 h-5 text-indigo-400"></i>
                             <h3 class="text-white font-semibold">Cloud-Native Tooling</h3>
                         </div>
-                        <p class="text-slate-400 text-sm">Pinned, checksum-verified <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">kubectl</code>, <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">helm</code>, and <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">k9s</code>, plus Google ADK.</p>
+                        <p class="text-slate-400 text-sm">Pinned, checksum-verified <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">kubectl v1.36.1</code>, <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">helm v3.21.0</code>, and <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">k9s v0.50.18</code>, plus <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">uv 0.13.7</code> and Google ADK.</p>
                     </div>
                 </div>
             </section>
@@ -599,13 +563,13 @@ flowchart LR
                     <div class="bg-slate-800/80 rounded-xl p-5 border border-slate-700 border-l-4 border-l-indigo-500">
                         <div class="flex items-center gap-2.5 mb-2">
                             <i data-lucide="sparkles" class="w-5 h-5 text-indigo-400"></i>
-                            <h3 class="text-white font-semibold">Google Antigravity (Agent UI 2.0)</h3>
+                            <h3 class="text-white font-semibold">Google Antigravity (Agent UI)</h3>
                         </div>
-                        <p class="text-slate-400 text-sm mb-3">Agent-first desktop application with canvas workspace, integrated terminal, course labs, and Gemini-powered AI assistant. The flagship product for agentic development.</p>
+                        <p class="text-slate-400 text-sm mb-3">Agent-first desktop application with canvas workspace, integrated terminal, and Gemini-powered AI assistant. Installed system-wide into <code class="text-slate-300 font-mono">/opt/antigravity</code> with automatic <code class="text-slate-300 font-mono">--password-store=basic</code> fallback.</p>
                         <div class="flex flex-wrap gap-3 text-xs">
                             <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">/usr/local/bin/antigravity</span>
-                            <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">v2.0.1</span>
-                            <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">CDP → Chrome</span>
+                            <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">v2.31.0</span>
+                            <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">CDP → Chrome/Chromium</span>
                         </div>
                     </div>
                     <!-- CLI -->
@@ -614,10 +578,10 @@ flowchart LR
                             <i data-lucide="terminal" class="w-5 h-5 text-emerald-400"></i>
                             <h3 class="text-white font-semibold">Antigravity CLI (agy)</h3>
                         </div>
-                        <p class="text-slate-400 text-sm mb-3">Native command-line agent utility for interactive coding, lab management, and subagent orchestration. Automatically exported as a host shim (`~/.local/bin/agy`).</p>
+                        <p class="text-slate-400 text-sm mb-3">Native command-line agent utility for interactive coding and subagent orchestration inside the container (host <code class="text-slate-300 font-mono">~/.local/bin/agy</code> is never overwritten or shadowed).</p>
                         <div class="flex flex-wrap gap-3 text-xs">
                             <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">/usr/local/bin/agy</span>
-                            <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">v1.5.0 · Host Shim</span>
+                            <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">v1.5.5</span>
                             <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">WebSocket ↔ Agent UI</span>
                         </div>
                     </div>
@@ -627,10 +591,10 @@ flowchart LR
                             <i data-lucide="braces" class="w-5 h-5 text-amber-400"></i>
                             <h3 class="text-white font-semibold">Antigravity SDK (Python)</h3>
                         </div>
-                        <p class="text-slate-400 text-sm mb-3">Python package for programmatic agent orchestration, multi-agent systems, and API calls to local Agent UI on Port 8080 with Google Cloud auth via ADC.</p>
+                        <p class="text-slate-400 text-sm mb-3">Python package for programmatic agent orchestration, multi-agent systems, and API calls to local Agent UI on Port 8080 with Google Cloud auth via ADC. Pre-installed into <code class="text-slate-300 font-mono">/opt/agy-python</code> via pinned <code class="text-slate-300 font-mono">uv 0.13.7</code>.</p>
                         <div class="flex flex-wrap gap-3 text-xs">
                             <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">google-antigravity==0.1.23</span>
-                            <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">PyPI · Pre-baked</span>
+                            <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">uv 0.13.7 · Pre-baked</span>
                         </div>
                     </div>
                     <!-- Google ADK -->
@@ -639,9 +603,10 @@ flowchart LR
                             <i data-lucide="cpu" class="w-5 h-5 text-violet-400"></i>
                             <h3 class="text-white font-semibold">Google ADK</h3>
                         </div>
-                        <p class="text-slate-400 text-sm mb-3">Pre-baked Google Agent Development Kit (`adk`) alongside VS Code, Zed, and on-demand JetBrains IDE integrations.</p>
+                        <p class="text-slate-400 text-sm mb-3">Pre-baked Google Agent Development Kit (<code class="text-slate-300 font-mono">adk</code>) inside <code class="text-slate-300 font-mono">/opt/agy-python</code> alongside VS Code and Zed.</p>
                         <div class="flex flex-wrap gap-3 text-xs">
                             <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">google-adk==2.1.0</span>
+                            <span class="bg-slate-900 text-slate-400 px-2 py-1 rounded font-mono">/usr/local/bin/adk</span>
                         </div>
                     </div>
                 </div>
@@ -658,7 +623,7 @@ flowchart LR
                         </div>
                         <div>
                             <h2 class="text-xl font-bold text-white">Architecture &amp; Topologies</h2>
-                            <p class="text-slate-400 text-xs">Visual models of container bridging, inter-process communication, and first-run workflows</p>
+                            <p class="text-slate-400 text-xs">Visual models of container topology, IPC, keyring fallback, and the loopback VDI stack</p>
                         </div>
                     </div>
                     <div class="flex items-center gap-2">
@@ -679,8 +644,11 @@ flowchart LR
                             <button onclick="switchArchDiagram('product-communication')" id="tab-arch-product-communication" class="arch-tab bg-slate-800 hover:bg-slate-700 text-slate-300 px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
                                 <i data-lucide="arrow-left-right" class="w-4 h-4"></i>Product Communication
                             </button>
-                            <button onclick="switchArchDiagram('setup-assistant')" id="tab-arch-setup-assistant" class="arch-tab bg-slate-800 hover:bg-slate-700 text-slate-300 px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
-                                <i data-lucide="git-merge" class="w-4 h-4"></i>Setup Assistant Flow
+                            <button onclick="switchArchDiagram('dbus-keyring')" id="tab-arch-dbus-keyring" class="arch-tab bg-slate-800 hover:bg-slate-700 text-slate-300 px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
+                                <i data-lucide="key-round" class="w-4 h-4"></i>D-Bus &amp; Keyring
+                            </button>
+                            <button onclick="switchArchDiagram('vdi-desktop')" id="tab-arch-vdi-desktop" class="arch-tab bg-slate-800 hover:bg-slate-700 text-slate-300 px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
+                                <i data-lucide="monitor" class="w-4 h-4"></i>VDI Desktop Stack
                             </button>
                         </div>
                     </div>
@@ -716,8 +684,8 @@ flowchart LR
                         <p class="text-slate-500 text-xs">Default resolution</p>
                     </div>
                     <div class="bg-slate-800/60 rounded-lg p-3 border border-slate-700">
-                        <p class="text-white font-medium text-sm">LAN Access</p>
-                        <p class="text-slate-500 text-xs">Auto-detected IP</p>
+                        <p class="text-white font-medium text-sm">127.0.0.1 Default</p>
+                        <p class="text-slate-500 text-xs">Loopback only (<code class="font-mono">--expose-vdi</code> opt-in)</p>
                     </div>
                     <div class="bg-slate-800/60 rounded-lg p-3 border border-slate-700">
                         <p class="text-white font-medium text-sm">Auto-Scaling</p>
@@ -725,49 +693,48 @@ flowchart LR
                     </div>
                 </div>
                 <p class="text-slate-500 text-xs mt-3 text-center">
-                    Access at <code class="text-emerald-400 font-mono bg-slate-900 px-1 py-0.5 rounded">http://localhost:6080/vnc.html?autoconnect=true&amp;resize=scale</code>
+                    Access at <code class="text-emerald-400 font-mono bg-slate-900 px-1 py-0.5 rounded">http://127.0.0.1:6080/vnc.html?autoconnect=true&amp;resize=scale&amp;path=websockify</code>
+                </p>
+                <p class="text-amber-300/80 text-xs mt-2 text-center">
+                    noVNC is unauthenticated — keep it bound to <code class="font-mono">127.0.0.1</code> (default) and use <code class="font-mono">--expose-vdi</code> or <code class="font-mono">-b 0.0.0.0</code> only on trusted networks or behind an authenticated proxy/SSH tunnel.
                 </p>
             </section>
 
             <!-- ═══════════════════════════════════════════════ -->
-            <!-- 11. SETUP ASSISTANT                             -->
+            <!-- 11. NON-BLOCKING DIAGNOSTICS & LOGS             -->
             <!-- ═══════════════════════════════════════════════ -->
-            <section id="setup-helper">
+            <section id="diagnostics">
                 <div class="flex items-center gap-3 mb-4">
                     <div class="w-10 h-10 rounded-full bg-indigo-500/20 border border-indigo-500/30 flex items-center justify-center flex-shrink-0">
-                        <i data-lucide="settings" class="w-5 h-5 text-indigo-400"></i>
+                        <i data-lucide="stethoscope" class="w-5 h-5 text-indigo-400"></i>
                     </div>
-                    <h2 class="text-xl font-bold text-white">First-Time Setup Assistant</h2>
+                    <h2 class="text-xl font-bold text-white">Non-Blocking Diagnostics &amp; Logs</h2>
                 </div>
-                <p class="text-slate-400 text-sm mb-4">On first launch, <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">agy-setup-helper</code> walks you through automated environment checks:</p>
+                <p class="text-slate-400 text-sm mb-4">No login-blocking modals or profile hooks. Run <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">agy-doctor</code> inside any box (or <code class="text-emerald-400 font-mono text-xs bg-slate-900 px-1 py-0.5 rounded">agy-box-manager doctor</code> from the host) for fast, timeout-guarded health checks:</p>
                 <div class="bg-slate-800/80 rounded-xl p-5 border border-slate-700 space-y-3">
                     <div class="flex items-center gap-3">
                         <span class="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 text-xs font-bold flex-shrink-0">1</span>
-                        <span class="text-slate-300 text-sm">D-Bus &amp; Keyring Verification</span>
+                        <span class="text-slate-300 text-sm">Toolchain binary presence (<code class="font-mono text-xs text-emerald-400">agy</code>, <code class="font-mono text-xs text-emerald-400">antigravity</code>, <code class="font-mono text-xs text-emerald-400">adk</code>, <code class="font-mono text-xs text-emerald-400">google-chrome-stable</code>, <code class="font-mono text-xs text-emerald-400">code</code>, <code class="font-mono text-xs text-emerald-400">zed</code>, <code class="font-mono text-xs text-emerald-400">git</code>)</span>
                     </div>
                     <div class="flex items-center gap-3">
                         <span class="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 text-xs font-bold flex-shrink-0">2</span>
-                        <span class="text-slate-300 text-sm">API Key Configuration (Gemini &amp; Antigravity)</span>
+                        <span class="text-slate-300 text-sm">Keyring probe with 3s <code class="font-mono text-xs text-slate-300">SIGALRM</code> guard (reporting <code class="font-mono text-xs text-emerald-400">--password-store=basic</code> fallback when isolated)</span>
                     </div>
                     <div class="flex items-center gap-3">
                         <span class="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 text-xs font-bold flex-shrink-0">3</span>
-                        <span class="text-slate-300 text-sm">Browser Execution Health (Chrome wrapper)</span>
+                        <span class="text-slate-300 text-sm">D-Bus session responsiveness (<code class="font-mono text-xs text-slate-300">--reply-timeout=1500</code> / <code class="font-mono text-xs text-slate-300">2000</code>)</span>
                     </div>
                     <div class="flex items-center gap-3">
                         <span class="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 text-xs font-bold flex-shrink-0">4</span>
-                        <span class="text-slate-300 text-sm">Git Identity Validation</span>
-                    </div>
-                    <div class="flex items-center gap-3">
-                        <span class="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 text-xs font-bold flex-shrink-0">5</span>
-                        <span class="text-slate-300 text-sm">Security &amp; Developer Skills Pack Audits</span>
+                        <span class="text-slate-300 text-sm">MCP credential hygiene (<code class="font-mono text-xs text-slate-300">~/.gemini/config/mcp_config.json</code> mode <code class="font-mono text-xs text-emerald-400">0600</code> &amp; project <code class="font-mono text-xs text-amber-300">clientSecret</code> check)</span>
                     </div>
                 </div>
                 <div class="mt-4 bg-indigo-500/10 border border-indigo-500/30 rounded-xl p-4">
                     <div class="flex items-center gap-2 mb-1.5">
-                        <i data-lucide="sparkles" class="w-4 h-4 text-indigo-400"></i>
-                        <span class="text-indigo-300 font-semibold text-sm">Host Profile Seeding</span>
+                        <i data-lucide="file-text" class="w-4 h-4 text-indigo-400"></i>
+                        <span class="text-indigo-300 font-semibold text-sm">Structured Diagnostic Logs</span>
                     </div>
-                    <p class="text-slate-400 text-sm">Optionally seed your container with Chrome bookmarks, cookies, and Antigravity settings from your host. One-time copy — changes in the box never affect the host.</p>
+                    <p class="text-slate-400 text-sm">Host commands log to <code class="font-mono text-xs text-slate-300">~/.config/agy-box/logs/</code> (5 MB rotation); container components log to <code class="font-mono text-xs text-slate-300">~/.local/state/agy-box/{doctor,vdi,toolchain,entrypoint}.log</code>. Inspect everything via <code class="font-mono text-xs text-emerald-400">agy-box-manager logs</code>.</p>
                 </div>
             </section>
 
@@ -894,8 +861,8 @@ flowchart LR
                         <p class="text-slate-400 text-xs">Run automated assertions on container health, port mappings, and toolchains:</p>
                         <div class="space-y-1.5 font-mono text-xs text-emerald-400 bg-slate-900 p-3 rounded-lg border border-slate-800">
                             <div>agy-box-manager doctor  &nbsp;# Health checks &amp; component inventory (alias: check)</div>
-                            <div>agy-box-manager status  &nbsp;# Container state &amp; ports</div>
-                            <div>agy-box-manager test    &nbsp;&nbsp;&nbsp;# 32 Bats unit assertions</div>
+                            <div>agy-box-manager status  &nbsp;# Managed boxes, channels, ports &amp; homes</div>
+                            <div>agy-box-manager test    &nbsp;&nbsp;&nbsp;# Local Bats &amp; integration test suite</div>
                         </div>
                     </div>
 
@@ -909,28 +876,29 @@ flowchart LR
                         <div class="space-y-1.5 font-mono text-xs text-emerald-400 bg-slate-900 p-3 rounded-lg border border-slate-800">
                             <div>agy-box-manager update         &nbsp;# All (Suite, IDEs, OS)</div>
                             <div>agy-box-manager update --check &nbsp;# Dry-run check</div>
-                            <div>agy-box-manager wizard         &nbsp;# Reconfigure settings</div>
+                            <div>agy-box-manager update-toolchain &nbsp;# Refresh Antigravity toolchain</div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Backup & Restore snippet -->
+                <!-- Logs & Configuration snippet -->
                 <div class="mt-4 bg-slate-800/80 rounded-xl p-5 border border-slate-700">
                     <div class="flex items-center justify-between mb-2">
                         <h3 class="text-white font-semibold text-sm flex items-center gap-2">
-                            <i data-lucide="archive" class="w-4 h-4 text-amber-400"></i>
-                            Settings Backup &amp; Disaster Recovery
+                            <i data-lucide="scroll-text" class="w-4 h-4 text-amber-400"></i>
+                            Diagnostic Logs &amp; Configuration
                         </h3>
-                        <button onclick="copyText('backup-cmd')" class="text-xs bg-slate-700 hover:bg-slate-600 text-slate-300 rounded px-2.5 py-1 transition-colors flex items-center gap-1">
+                        <button onclick="copyText('logs-cmd')" class="text-xs bg-slate-700 hover:bg-slate-600 text-slate-300 rounded px-2.5 py-1 transition-colors flex items-center gap-1">
                             <i data-lucide="clipboard" class="w-3 h-3"></i>Copy
                         </button>
                     </div>
-                    <p class="text-slate-400 text-xs mb-3">Backup your conversation transcripts, subagent brains, custom skills, and IDE configurations in one archive:</p>
-                    <pre class="bg-slate-900 p-3 rounded-lg border border-slate-800 overflow-x-auto"><code class="text-emerald-400 font-mono text-xs" id="backup-cmd"># Create timestamped backup archive:
-agy-box-manager backup
+                    <p class="text-slate-400 text-xs mb-3">Inspect structured host manager and container logs, or customize defaults in <code class="text-slate-300 font-mono">~/.config/agy-box/config.env</code>:</p>
+                    <pre class="bg-slate-900 p-3 rounded-lg border border-slate-800 overflow-x-auto"><code class="text-emerald-400 font-mono text-xs" id="logs-cmd"># View recent manager &amp; box logs:
+agy-box-manager logs
 
-# Restore settings on any machine:
-agy-box-manager restore agy-box-backup-YYYYMMDD-HHMMSS.tar.gz</code></pre>
+# Tail VDI or doctor logs for a specific box:
+agy-box-manager logs --vdi -f
+agy-box-manager logs --doctor</code></pre>
                 </div>
             </section>
 
@@ -955,69 +923,84 @@ agy-box-manager restore agy-box-backup-YYYYMMDD-HHMMSS.tar.gz</code></pre>
                         </thead>
                         <tbody class="divide-y divide-slate-700">
                             <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Interactive Menu</td>
+                                <td class="px-4 py-2.5 text-slate-300">Interactive TUI Menu</td>
                                 <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager</code></td>
                                 <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy</code></td>
                             </tr>
                             <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">First-Run Setup Wizard</td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager wizard [--defaults]</code></td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-wizard</code></td>
-                            </tr>
-                            <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Health Checks &amp; Component Inventory</td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager doctor</code></td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-check</code></td>
-                            </tr>
-                            <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Unified Updater (All/Toolchain/IDEs/OS)</td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager update [--all|--check]</code></td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-update</code></td>
-                            </tr>
-                            <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Backup Settings &amp; State</td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager backup [file]</code></td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-backup</code></td>
-                            </tr>
-                            <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Restore Settings from Archive</td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager restore &lt;file&gt; [-y]</code></td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-restore</code></td>
-                            </tr>
-                            <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Install (Official / Named)</td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager install [-n &lt;name&gt;] [-i &lt;img&gt;] [--enter]</code></td>
+                                <td class="px-4 py-2.5 text-slate-300">Create a New Stable Box</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager install [-m sandbox|workstation] [-i &lt;img&gt;] [-n &lt;name&gt;] [--expose-vdi] [--forward-ssh-agent] [-y]</code></td>
                                 <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-install</code></td>
                             </tr>
                             <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Build Dev Container</td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager dev</code></td>
+                                <td class="px-4 py-2.5 text-slate-300">Build Box from Local Repo</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager dev [-m sandbox|workstation] [--channel stable|dev]</code></td>
                                 <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-box-dev</code></td>
                             </tr>
                             <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Enter (Official / Dev / Named)</td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager enter [name|dev]</code></td>
+                                <td class="px-4 py-2.5 text-slate-300">Enter Box Shell</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager enter [box|stable|dev]</code></td>
                                 <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-enter</code></td>
                             </tr>
                             <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Launch VDI Desktop</td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager desktop [name|dev] [-p port]</code></td>
+                                <td class="px-4 py-2.5 text-slate-300">Launch / Manage VDI Desktop</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager desktop [box|stable|dev] [-p &lt;port&gt;] [-b &lt;addr&gt;] [--expose-vdi] [-r &lt;WxH&gt;] [-d|--stop|--status]</code></td>
                                 <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-desktop</code></td>
                             </tr>
                             <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Clean (Official / Dev / Named)</td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager clean [name|dev] [--purge]</code></td>
+                                <td class="px-4 py-2.5 text-slate-300">View Diagnostic Logs</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager logs [box] [-n N] [-f] [--vdi|--setup|--doctor|--toolchain|--manager]</code></td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-logs</code></td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/40 transition-colors">
+                                <td class="px-4 py-2.5 text-slate-300">List Boxes, Ports &amp; Homes</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager status</code></td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-status</code></td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/40 transition-colors">
+                                <td class="px-4 py-2.5 text-slate-300">Health Diagnostics</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager doctor [box]</code> <span class="text-slate-500 text-xs">(alias: check)</span></td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-doctor</code></td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/40 transition-colors">
+                                <td class="px-4 py-2.5 text-slate-300">Update Toolchain, IDEs &amp; OS</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager update [box|stable|dev] [--all|--check]</code></td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-update</code></td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/40 transition-colors">
+                                <td class="px-4 py-2.5 text-slate-300">Update Antigravity Toolchain</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager update-toolchain [box]</code></td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-update-toolchain</code></td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/40 transition-colors">
+                                <td class="px-4 py-2.5 text-slate-300">Remove Box or All Boxes</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager clean [box|--all] [--purge|--keep] [-y]</code></td>
                                 <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-clean</code></td>
                             </tr>
                             <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Run Health Tests</td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager test</code></td>
-                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-test</code></td>
-                            </tr>
-                            <tr class="hover:bg-slate-800/40 transition-colors">
-                                <td class="px-4 py-2.5 text-slate-300">Install Globally</td>
+                                <td class="px-4 py-2.5 text-slate-300">Install CLI Globally</td>
                                 <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager install-global</code></td>
                                 <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-install-global</code></td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/40 transition-colors">
+                                <td class="px-4 py-2.5 text-slate-300">Uninstall Global CLI</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager uninstall-global</code></td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-uninstall-global</code></td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/40 transition-colors">
+                                <td class="px-4 py-2.5 text-slate-300">Shell Completions</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager autocomplete [bash|zsh|fish]</code></td>
+                                <td class="px-4 py-2.5"><span class="text-slate-500 text-xs">—</span></td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/40 transition-colors">
+                                <td class="px-4 py-2.5 text-slate-300">Run Integration &amp; Unit Tests</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager test</code></td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">just agy-test</code> / <code class="text-emerald-400 font-mono text-xs">just test-scripts</code></td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/40 transition-colors">
+                                <td class="px-4 py-2.5 text-slate-300">Print Version</td>
+                                <td class="px-4 py-2.5"><code class="text-emerald-400 font-mono text-xs">agy-box-manager version</code></td>
+                                <td class="px-4 py-2.5"><span class="text-slate-500 text-xs">—</span></td>
                             </tr>
                         </tbody>
                     </table>
@@ -1045,12 +1028,12 @@ agy-box-manager restore agy-box-backup-YYYYMMDD-HHMMSS.tar.gz</code></pre>
                             <i data-lucide="chevron-down" class="w-4 h-4 transition-transform group-open:rotate-180 text-indigo-400 flex-shrink-0"></i>
                         </summary>
                         <div class="mt-3 text-xs text-slate-300 space-y-2 border-t border-slate-700/60 pt-3">
-                            <p><strong class="text-emerald-400">Solution:</strong> Use named container environments. You can install and test side-by-side without affecting your primary container or its storage:</p>
-                            <pre class="bg-slate-900/90 rounded-lg p-2.5 font-mono text-emerald-400 text-xs overflow-x-auto"><code>agy-box-manager install --name agy-box-test --image ghcr.io/wtg-codes/agy-box:v0.6.0
+                            <p><strong class="text-emerald-400">Solution:</strong> Every managed box is an equal peer with its own isolated home directory. Install and test side-by-side without affecting existing boxes:</p>
+                            <pre class="bg-slate-900/90 rounded-lg p-2.5 font-mono text-emerald-400 text-xs overflow-x-auto"><code>agy-box-manager install --name agy-box-test --image ghcr.io/wtg-codes/agy-box:v0.8.0
 agy-box-manager enter agy-box-test
 agy-box-manager desktop agy-box-test -p 6081
 agy-box-manager clean agy-box-test --purge</code></pre>
-                            <p>Each named box gets its own isolated home directory under <code class="text-indigo-300">~/.config/agy-box/homes/&lt;name&gt;</code> while leaving your primary <code class="text-indigo-300">~/.config/agy-box/home</code> untouched.</p>
+                            <p>Each box gets its own isolated home under <code class="text-indigo-300">~/.config/agy-box/homes/&lt;box-name&gt;</code> and its own automatic VDI port starting at <code class="text-indigo-300">6080</code>.</p>
                         </div>
                     </details>
                     <details class="group bg-slate-800/70 rounded-xl border border-slate-700 p-4">
@@ -1070,8 +1053,8 @@ agy-box-manager clean agy-box-test --purge</code></pre>
                             <i data-lucide="chevron-down" class="w-4 h-4 transition-transform group-open:rotate-180 text-indigo-400 flex-shrink-0"></i>
                         </summary>
                         <div class="mt-3 text-xs text-slate-300 space-y-2 border-t border-slate-700/60 pt-3">
-                            <p><strong class="text-amber-400">Cause:</strong> Your Wayland compositor or X11 server is restricting local socket connections from the container.</p>
-                            <p><strong class="text-emerald-400">Solution:</strong> Authorize local container connections on your host by running <code class="text-slate-200 font-mono">xhost +local:</code>. Alternatively, use Way 2 by running <code class="text-slate-200 font-mono">agy-box-manager desktop</code> to view the full desktop inside your browser over noVNC.</p>
+                            <p><strong class="text-amber-400">Cause:</strong> In optional <code class="text-slate-200 font-mono">--mode workstation</code> (Distrobox), your Wayland compositor or X11 server may restrict local socket connections from the container.</p>
+                            <p><strong class="text-emerald-400">Solution:</strong> Authorize local container connections on your host with <code class="text-slate-200 font-mono">xhost +local:</code>, or use default sandbox mode with <code class="text-slate-200 font-mono">agy-box-manager desktop</code> to view the IceWM desktop in your browser at <code class="text-slate-200 font-mono">http://127.0.0.1:6080</code>.</p>
                         </div>
                     </details>
 
@@ -1081,7 +1064,7 @@ agy-box-manager clean agy-box-test --purge</code></pre>
                             <i data-lucide="chevron-down" class="w-4 h-4 transition-transform group-open:rotate-180 text-indigo-400 flex-shrink-0"></i>
                         </summary>
                         <div class="mt-3 text-xs text-slate-300 space-y-2 border-t border-slate-700/60 pt-3">
-                            <p><code class="text-emerald-400 font-mono">agy-box-manager</code> honors the <code class="text-slate-200 font-mono">DBX_CONTAINER_MANAGER</code> environment variable. Export it before launching:</p>
+                            <p><code class="text-emerald-400 font-mono">agy-box-manager</code> honors <code class="text-slate-200 font-mono">DBX_CONTAINER_MANAGER</code> in the environment and <code class="text-slate-200 font-mono">AGY_CONTAINER_MANAGER</code> in <code class="text-slate-200 font-mono">~/.config/agy-box/config.env</code>:</p>
                             <pre class="bg-slate-900 p-2.5 rounded font-mono text-emerald-400">export DBX_CONTAINER_MANAGER="docker"
 agy-box-manager install</pre>
                         </div>
@@ -1093,36 +1076,39 @@ agy-box-manager install</pre>
                             <i data-lucide="chevron-down" class="w-4 h-4 transition-transform group-open:rotate-180 text-indigo-400 flex-shrink-0"></i>
                         </summary>
                         <div class="mt-3 text-xs text-slate-300 space-y-2 border-t border-slate-700/60 pt-3">
-                            <p>Run clean followed by install. Your code repositories in <code class="text-slate-200 font-mono">~/</code> and your isolated container configurations in <code class="text-slate-200 font-mono">~/.config/agy-box/home</code> are completely preserved:</p>
-                            <pre class="bg-slate-900 p-2.5 rounded font-mono text-emerald-400">agy-box-manager clean
+                            <p>Run <code class="text-slate-200 font-mono">clean --keep</code> followed by <code class="text-slate-200 font-mono">install</code>. Your box's isolated home directory at <code class="text-slate-200 font-mono">~/.config/agy-box/homes/&lt;box-name&gt;</code> is preserved unless you pass <code class="text-slate-200 font-mono">--purge</code>:</p>
+                            <pre class="bg-slate-900 p-2.5 rounded font-mono text-emerald-400">agy-box-manager clean &lt;box-name&gt; --keep
 agy-box-manager install</pre>
                         </div>
                     </details>
 
                     <details class="group bg-slate-800/70 rounded-xl border border-slate-700 p-4">
                         <summary class="cursor-pointer text-sm font-semibold text-white hover:text-indigo-300 transition-colors flex items-center justify-between">
-                            <span>Q: What is Isolated Keyring mode and how do I enable it?</span>
+                            <span>Q: How does Isolated Keyring mode work?</span>
                             <i data-lucide="chevron-down" class="w-4 h-4 transition-transform group-open:rotate-180 text-indigo-400 flex-shrink-0"></i>
                         </summary>
                         <div class="mt-3 text-xs text-slate-300 space-y-2 border-t border-slate-700/60 pt-3">
-                            <p>By default, <code class="text-emerald-400 font-mono">AGY_KEYRING_MODE="host"</code> shares your host D-Bus secret service so you don't need to re-authenticate. If you are on a shared system or prefer air-gapped credentials, set <code class="text-emerald-400 font-mono">AGY_KEYRING_MODE="isolated"</code> in <code class="text-slate-200 font-mono">~/.config/agy-box/config.env</code>:</p>
-                            <pre class="bg-slate-900 p-2.5 rounded font-mono text-emerald-400"># Switch to container-local encrypted file keyring:
+                            <p><code class="text-emerald-400 font-mono">AGY_KEYRING_MODE</code> is mode-aware by default: <code class="text-emerald-400 font-mono">isolated</code> for <code class="text-slate-200 font-mono">--mode sandbox</code> (default) and <code class="text-emerald-400 font-mono">host</code> for optional <code class="text-slate-200 font-mono">--mode workstation</code>.</p>
+                            <p>In isolated mode (or whenever host <code class="text-slate-200 font-mono">org.freedesktop.secrets</code> is absent), container wrappers for <code class="text-slate-200 font-mono">antigravity</code>, <code class="text-slate-200 font-mono">code</code>, and <code class="text-slate-200 font-mono">google-chrome-stable</code> automatically fall back to <code class="text-emerald-400 font-mono">--password-store=basic</code> with no host D-Bus or SSH agent mounted.</p>
+                            <pre class="bg-slate-900 p-2.5 rounded font-mono text-emerald-400"># Force isolated mode explicitly in config.env:
 echo 'AGY_KEYRING_MODE="isolated"' >> ~/.config/agy-box/config.env
 agy-box-manager doctor</pre>
-                            <p>This stores credentials securely inside an encrypted local keyring at <code class="text-slate-200 font-mono">~/.config/agy-box/home/.config/python_keyring/keyringrc.cfg</code>.</p>
                         </div>
                     </details>
 
                     <details class="group bg-slate-800/70 rounded-xl border border-slate-700 p-4">
                         <summary class="cursor-pointer text-sm font-semibold text-white hover:text-indigo-300 transition-colors flex items-center justify-between">
-                            <span>Q: How do I run the setup wizard non-interactively or in CI?</span>
+                            <span>Q: How do I configure defaults non-interactively or in CI?</span>
                             <i data-lucide="chevron-down" class="w-4 h-4 transition-transform group-open:rotate-180 text-indigo-400 flex-shrink-0"></i>
                         </summary>
                         <div class="mt-3 text-xs text-slate-300 space-y-2 border-t border-slate-700/60 pt-3">
-                            <p>Pass the <code class="text-emerald-400 font-mono">--defaults</code> flag to generate or populate <code class="text-slate-200 font-mono">~/.config/agy-box/config.env</code> with recommended settings without launching Charm Gum:</p>
-                            <pre class="bg-slate-900 p-2.5 rounded font-mono text-emerald-400">agy-box-manager wizard --defaults
-# or via Justfile:
-just agy-wizard --defaults</pre>
+                            <p>Edit <code class="text-slate-200 font-mono">~/.config/agy-box/config.env</code> (auto-initialized with safe defaults) and pass <code class="text-emerald-400 font-mono">-y</code> to CLI commands:</p>
+                            <pre class="bg-slate-900 p-2.5 rounded font-mono text-emerald-400">AGY_DEFAULT_MODE="sandbox"
+AGY_CONTAINER_MANAGER="podman"
+AGY_KEYRING_MODE="isolated"
+AGY_VDI_BIND="127.0.0.1"
+AGY_FORWARD_SSH_AGENT="false"
+agy-box-manager install -y</pre>
                         </div>
                     </details>
                 </div>
@@ -1202,19 +1188,19 @@ just agy-wizard --defaults</pre>
                 <div class="bg-slate-800/80 rounded-xl p-5 border border-slate-700 space-y-3">
                     <div class="flex items-start gap-3">
                         <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 mt-0.5 flex-shrink-0"></i>
-                        <span class="text-slate-400 text-sm">Automated linting — yamllint, ShellCheck, and hadolint on every PR and push</span>
+                        <span class="text-slate-400 text-sm">Automated linting — <code class="font-mono text-xs text-slate-300">actionlint</code>, yamllint, ShellCheck, and hadolint on every PR and push; SHA-pinned GitHub Actions</span>
                     </div>
                     <div class="flex items-start gap-3">
                         <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 mt-0.5 flex-shrink-0"></i>
-                        <span class="text-slate-400 text-sm">Bats unit tests for every installation script and container health check</span>
+                        <span class="text-slate-400 text-sm">Bats unit tests covering lifecycle, security defaults, UX polish, toolchain checks, and docs drift</span>
                     </div>
                     <div class="flex items-start gap-3">
                         <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 mt-0.5 flex-shrink-0"></i>
-                        <span class="text-slate-400 text-sm">Parallel native multi-arch Docker Buildx builds (amd64 &amp; arm64) with GitHub Actions layer caching</span>
+                        <span class="text-slate-400 text-sm">Native multi-arch builds on GitHub-hosted <code class="font-mono text-xs text-slate-300">ubuntu-24.04</code> (amd64) and <code class="font-mono text-xs text-slate-300">ubuntu-24.04-arm</code> (arm64) with <code class="font-mono text-xs text-slate-300">type=gha</code> caching</span>
                     </div>
                     <div class="flex items-start gap-3">
                         <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 mt-0.5 flex-shrink-0"></i>
-                        <span class="text-slate-400 text-sm">Integration tests running inside actual Distrobox test containers</span>
+                        <span class="text-slate-400 text-sm">Integration tests running inside isolated rootless container environments (<code class="font-mono text-xs text-slate-300">scripts/test-box.sh</code>)</span>
                     </div>
                     <div class="flex items-start gap-3">
                         <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 mt-0.5 flex-shrink-0"></i>
@@ -1270,7 +1256,7 @@ just agy-wizard --defaults</pre>
                     <a href="https://github.com/wtg-codes/agy-box/blob/main/LICENSE" class="text-indigo-400 hover:text-indigo-300 transition-colors">MIT License</a> · 
                     <a href="https://github.com/wtg-codes" class="text-indigo-400 hover:text-indigo-300 transition-colors">wtg-codes</a>
                 </p>
-                <p>Declarative AI Agent Workspace for the wtgOS Cloud-Native Laboratory</p>
+                <p>Sandbox-first rootless OCI container workspace for AI agent development · v0.8.0</p>
             </footer>
 
         </div>
@@ -1364,9 +1350,10 @@ just agy-wizard --defaults</pre>
         // Architecture Diagram Switcher
         function switchArchDiagram(diagramKey) {
             const titles = {
-                'system-topology': 'System Topology & Host Isolation',
+                'system-topology': 'System Topology (Sandbox Default & Optional Workstation)',
                 'product-communication': 'Product Communication Architecture',
-                'setup-assistant': 'Setup Assistant Flow'
+                'dbus-keyring': 'D-Bus Keyring Forwarding & Basic Fallback',
+                'vdi-desktop': 'Headless IceWM noVNC VDI Stack'
             };
             if (!titles[diagramKey]) return;
             const src = 'diagrams/rendered/' + diagramKey + '.svg';
@@ -1390,7 +1377,7 @@ just agy-wizard --defaults</pre>
 
         // Interactive IDE Tab Switcher
         function switchIde(ideName) {
-            const tabs = ['vscode', 'zed', 'jetbrains'];
+            const tabs = ['vscode', 'zed'];
             tabs.forEach(id => {
                 const tabBtn = document.getElementById('tab-ide-' + id);
                 const pane = document.getElementById('pane-ide-' + id);

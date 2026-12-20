@@ -21,7 +21,7 @@ The VDI architecture routes display signals as follows:
 3. **VNC Server (x11vnc)**:
    - Attaches to display `:99` and listens on `127.0.0.1:5900` to stream frame buffer changes over the RFB protocol.
 4. **WebSocket Bridge (websockify) & HTML5 Client (noVNC)**:
-   - Starts a bridge listening on port `6080` that forwards WebSocket connection frames to the local VNC server.
+   - Starts a bridge listening on port `6080` (`127.0.0.1:6080` by default via `AGY_VDI_BIND` / `--bind`) that forwards WebSocket connection frames to the local VNC server.
    - Serves the static noVNC HTML5 VNC viewer files from `/usr/share/novnc`.
 5. **Software Rasterization**:
    - Forces software-rendering by exporting `LIBGL_ALWAYS_SOFTWARE=1` and `GALLIUM_DRIVER=llvmpipe` to bypass physical GPU checks and prevent crashes.
@@ -36,4 +36,4 @@ The VDI architecture routes display signals as follows:
   - Safe port exposure boundaries by binding the VNC protocol locally and exposing only the WebSocket port.
 - **What becomes harder**:
   - **Performance overhead**: Software rasterization is CPU-bound, which increases host CPU usage and degrades responsiveness for high-framerate visuals or complex layouts.
-  - **Network exposure**: By default, noVNC listens on all interfaces (`0.0.0.0:6080`) without password authentication. Users must be warned to restrict access via firewall rules or SSH tunnels when operating outside local networks.
+  - **Network exposure**: noVNC has no password authentication. To reduce exposure, `agy-vdi` binds `websockify` to `127.0.0.1:6080` by default (`AGY_VDI_BIND` / `--bind`), and `agy-box-manager` publishes sandbox VDI ports on `127.0.0.1` by default. Passing `--expose-vdi` or `AGY_VDI_BIND=0.0.0.0` exposes unauthenticated VDI to other interfaces — restrict access via firewall rules or SSH tunnels when operating outside loopback.
