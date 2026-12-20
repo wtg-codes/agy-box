@@ -68,26 +68,28 @@ teardown() {
   [ "$status" -eq 0 ]
   run grep -E '^AGY_DEFAULT_MODE="sandbox"' "$HOME/.config/agy-box/config.env"
   [ "$status" -eq 0 ]
-  run grep -E '^AGY_KEYRING_MODE="host"' "$HOME/.config/agy-box/config.env"
-  [ "$status" -eq 0 ]
-  run grep -E '^AGY_DEFAULT_IDE="code"' "$HOME/.config/agy-box/config.env"
+  run grep -E '^AGY_KEYRING_MODE="isolated"' "$HOME/.config/agy-box/config.env"
   [ "$status" -eq 0 ]
   run grep -E '^AGY_PROFILE_SEEDING="false"' "$HOME/.config/agy-box/config.env"
   [ "$status" -eq 0 ]
-  run grep -E '^AGY_TELEMETRY="false"' "$HOME/.config/agy-box/config.env"
+  run grep -E '^AGY_FORWARD_SSH_AGENT="false"' "$HOME/.config/agy-box/config.env"
   [ "$status" -eq 0 ]
+  run grep -E '^AGY_VDI_BIND="127\.0\.0\.1"' "$HOME/.config/agy-box/config.env"
+  [ "$status" -eq 0 ]
+  run grep -E '^(AGY_AUTH_METHOD|AGY_DEFAULT_IDE|AGY_TELEMETRY)=' "$HOME/.config/agy-box/config.env"
+  [ "$status" -ne 0 ]
 
   cat <<'EOF' > "$HOME/.config/agy-box/config.env"
 AGY_CONTAINER_MANAGER="docker"
 AGY_DEFAULT_MODE="workstation"
-AGY_KEYRING_MODE="isolated"
-AGY_DEFAULT_IDE="zed"
+AGY_KEYRING_MODE="host"
+AGY_VDI_BIND="127.0.0.1"
 EOF
   run bash -c 'source ./agy-box-manager && init_defaults "silent"'
   [ "$status" -eq 0 ]
   run grep -E '^AGY_DEFAULT_MODE="workstation"' "$HOME/.config/agy-box/config.env"
   [ "$status" -eq 0 ]
-  run grep -E '^AGY_DEFAULT_IDE="zed"' "$HOME/.config/agy-box/config.env"
+  run grep -E '^AGY_KEYRING_MODE="host"' "$HOME/.config/agy-box/config.env"
   [ "$status" -eq 0 ]
 }
 
@@ -98,20 +100,19 @@ EOF
 AGY_CONTAINER_MANAGER="custom-podman"
 AGY_PRIMARY_ENGINE="distrobox"
 AGY_KEYRING_MODE="isolated"
-AGY_DEFAULT_IDE="zed"
 AGY_PROFILE_SEEDING="true"
 EOF
 
-  run bash -c 'source ./agy-box-manager && load_config && echo "$AGY_DEFAULT_MODE|$AGY_KEYRING_MODE|$AGY_DEFAULT_IDE|$AGY_PROFILE_SEEDING|$DBX_CONTAINER_MANAGER"'
+  run bash -c 'source ./agy-box-manager && load_config && echo "$AGY_DEFAULT_MODE|$AGY_KEYRING_MODE|$AGY_PROFILE_SEEDING|$AGY_FORWARD_SSH_AGENT|$AGY_VDI_BIND|$DBX_CONTAINER_MANAGER"'
   [ "$status" -eq 0 ]
-  [ "$output" = "workstation|isolated|zed|true|custom-podman" ]
+  [ "$output" = "workstation|isolated|true|false|127.0.0.1|custom-podman" ]
 
   cat <<'EOF' > "$HOME/.config/agy-box/config.env"
 AGY_PRIMARY_ENGINE="podman"
 EOF
-  run bash -c 'source ./agy-box-manager && load_config && echo "$AGY_DEFAULT_MODE"'
+  run bash -c 'source ./agy-box-manager && load_config && echo "$AGY_DEFAULT_MODE|$AGY_KEYRING_MODE"'
   [ "$status" -eq 0 ]
-  [ "$output" = "sandbox" ]
+  [ "$output" = "sandbox|isolated" ]
 }
 
 @test "agy-box-manager: doctor, check alias, doctor <box>, and update --check execute cleanly" {
@@ -214,7 +215,7 @@ EOF2
   [ "$status" -eq 0 ]
   run grep -F 'AGY_BOX_MODE="sandbox"' "$HOME/.config/agy-box/homes/$box1/.agy-box-meta"
   [ "$status" -eq 0 ]
-  run grep -F -- "--label agy-box.managed=true --label agy-box.channel=stable --label agy-box.branch=release --label agy-box.mode=sandbox -p 6080:6080" "$mock_log"
+  run grep -F -- "--label agy-box.managed=true --label agy-box.channel=stable --label agy-box.branch=release --label agy-box.mode=sandbox -p 127.0.0.1:6080:6080" "$mock_log"
   [ "$status" -eq 0 ]
 }
 

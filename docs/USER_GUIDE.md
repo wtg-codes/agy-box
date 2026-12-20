@@ -98,10 +98,10 @@ On any host (local laptop, headless server, DGX Spark, cloud VM, or Chromebook),
 ```bash
 agy-box-manager desktop
 ```
-Open **`http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale&path=websockify`** in your browser. Each additional box automatically receives the next free host port (`6081`, `6082`, ...), or pass `-p <port>` and `-r <WxH>` explicitly. Use `--detach` to start in the background, `--status` to check state, and `--stop` to end the VDI session cleanly.
+By default, sandbox VDI port publishing and workstation `agy-vdi` websockify binding are restricted to **host loopback (`127.0.0.1`)**. Open **`http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale&path=websockify`** in your browser. Each additional box automatically receives the next free host port (`6081`, `6082`, ...), or pass `-p <port>` and `-r <WxH>` explicitly. Use `--detach` to start in the background, `--status` to check state, and `--stop` to end the VDI session cleanly.
 
 > [!WARNING]
-> Inside the container, noVNC listens without password authentication. On remote machines, access VDI over an SSH tunnel (`ssh -L 6080:127.0.0.1:6080 <host>`) or trusted tailnet rather than exposing port `6080` publicly.
+> Inside the container, noVNC listens without password authentication. Default installs bind to `127.0.0.1` only (`AGY_VDI_BIND="127.0.0.1"`). On remote machines, access VDI over an SSH tunnel (`ssh -L 6080:127.0.0.1:6080 <host>`) or trusted tailnet. Only pass `--expose-vdi` (or set `AGY_VDI_BIND="0.0.0.0"`) on a trusted local network where exposing an unauthenticated desktop on all interfaces is intended.
 
 ### Multi-Box Fleet & Smart Box Selection
 Every box belongs to a channel:
@@ -193,10 +193,10 @@ Default settings are initialized automatically on first run at `~/.config/agy-bo
 ```bash
 AGY_CONTAINER_MANAGER="podman"   # "podman" or "docker"
 AGY_DEFAULT_MODE="sandbox"       # "sandbox" (default) or "workstation"
-AGY_KEYRING_MODE="host"          # "host" or "isolated" (for workstation mode)
-AGY_DEFAULT_IDE="code"           # "code", "zed", or "none"
+AGY_KEYRING_MODE="isolated"      # "isolated" (default for sandbox) or "host" (default for workstation)
 AGY_PROFILE_SEEDING="false"      # "true" mounts ~/.ssh, ~/.gitconfig, ~/.config/gcloud read-only
-AGY_TELEMETRY="false"
+AGY_FORWARD_SSH_AGENT="false"    # "true" forwards SSH_AUTH_SOCK in workstation mode (requires AGY_PROFILE_SEEDING="true")
+AGY_VDI_BIND="127.0.0.1"         # Loopback-only default; "0.0.0.0" exposes unauthenticated noVNC on all interfaces
 ```
 
 ### Health Checks (`doctor` & `agy-doctor`)
