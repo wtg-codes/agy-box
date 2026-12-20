@@ -1,6 +1,6 @@
 FROM quay.io/toolbx/ubuntu-toolbox:24.04@sha256:9639e52d7df33ba2e1eed97d2469e9b5af47266ff3f5b0cf9fc6319899e4a76e
 
-LABEL org.opencontainers.image.description="Declarative Student Workspace for wtgOS Cloud-Native Laboratory"
+LABEL org.opencontainers.image.description="Antigravity Dev Box (agy-box) — hardened rootless container workspace with AI agent toolchain and browser VDI"
 
 ARG TARGETARCH
 
@@ -32,7 +32,7 @@ RUN chmod +x /usr/local/bin/entrypoint.sh \
              /etc/profile.d/agy-toolchain.sh \
              /etc/X11/icewm/startup \
              /etc/skel/Desktop/*.desktop && \
-    chmod -R ugo+rwX /etc/skel
+    chmod -R u+rwX,go+rX,go-w /etc/skel
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 

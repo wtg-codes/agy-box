@@ -30,6 +30,18 @@ EOF2
   }
 
   create_mock "curl" '
+    out=""
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "-o" ]; then
+        out="$arg"
+      fi
+      prev="$arg"
+    done
+    if [ -n "$out" ]; then
+      : > "$out"
+      exit 0
+    fi
     for arg in "$@"; do
       if [[ "$arg" =~ http.*/([^/]+)$ ]]; then
         file="${BASH_REMATCH[1]}"
@@ -48,7 +60,7 @@ EOF2
     exit 0
   '
 
-  create_mock "sha256sum" '[ ! -t 0 ] && cat >/dev/null || true; exit 0'
+  create_mock "sha256sum" '[ ! -t 0 ] && cat >> "$TEST_LOG.sha256" || true; exit 0'
   create_mock "sha512sum" '[ ! -t 0 ] && cat >/dev/null || true; exit 0'
 
   create_mock "tar" '
@@ -129,7 +141,11 @@ teardown() {
   grep -F 'apt-get install -y --no-install-recommends code' "$TEST_LOG"
   grep -F 'https://packages.microsoft.com/keys/microsoft.asc' "$TEST_LOG"
   grep -F 'https://packages.microsoft.com/repos/code stable main' "$TEST_DIR/etc/apt/sources.list.d/vscode.list"
-  grep -F 'https://github.com/zed-industries/zed/releases/latest/download/zed-linux-x86_64.tar.gz' "$TEST_LOG"
+  grep -F 'https://github.com/zed-industries/zed/releases/download/v1.33.0/zed-linux-x86_64.tar.gz' "$TEST_LOG"
+  ! grep -F 'releases/latest' "$TEST_LOG" || return 1
+  grep -F 'sha256sum -c -' "$TEST_LOG"
+  grep -F '6faf1458d6b77315b9db8d1e5d2ce8d38bf0b0ed31b70d546abc040760da3eba  ' "$TEST_LOG.sha256"
+  grep -F 'zed-linux-x86_64.' "$TEST_LOG.sha256"
 }
 
 @test "install-agent-deps.sh on arm64 installs chromium, code arm64, and zed aarch64" {
@@ -162,7 +178,37 @@ teardown() {
   grep -F 'apt-get install -y --no-install-recommends gum=0.17.0' "$TEST_LOG"
   grep -E 'apt-get install -y --no-install-recommends chromium' "$TEST_LOG"
   grep -F 'apt-get install -y --no-install-recommends code' "$TEST_LOG"
-  grep -F 'https://github.com/zed-industries/zed/releases/latest/download/zed-linux-aarch64.tar.gz' "$TEST_LOG"
+  grep -F 'https://github.com/zed-industries/zed/releases/download/v1.33.0/zed-linux-aarch64.tar.gz' "$TEST_LOG"
+  ! grep -F 'releases/latest' "$TEST_LOG" || return 1
+  grep -F 'sha256sum -c -' "$TEST_LOG"
+  grep -F 'c5070589df922cdad12f247d2da66229a79baf648961171fcf6bd4e5b463158f  ' "$TEST_LOG.sha256"
+  grep -F 'zed-linux-aarch64.' "$TEST_LOG.sha256"
+}
+
+@test "install-agent-deps.sh aborts before extracting zed when sha256 verification fails" {
+  create_mock "mv" 'exit 0'
+  create_mock "printf" 'exit 0'
+  create_mock "chmod" 'exit 0'
+  create_mock "mkdir" 'exit 0'
+  create_mock "sha256sum" '[ ! -t 0 ] && cat >/dev/null || true; exit 1'
+
+  touch "$TEST_DIR/usr/bin/google-chrome-stable"
+  touch "$TEST_DIR/usr/bin/code"
+
+  sed -e "s|/etc/apt|$TEST_DIR/etc/apt|g" \
+      -e "s|/etc/xdg|$TEST_DIR/etc/xdg|g" \
+      -e "s|/usr/share|$TEST_DIR/usr/share|g" \
+      -e "s|/usr/local|$TEST_DIR/usr/local|g" \
+      -e "s|/usr/bin|$TEST_DIR/usr/bin|g" \
+      -e "s|/var/lib|$TEST_DIR/var/lib|g" \
+      "$ORIG_PWD/scripts/install-agent-deps.sh" > "$TEST_DIR/install-agent-deps.sh"
+  chmod +x "$TEST_DIR/install-agent-deps.sh"
+
+  TMPDIR="$TEST_DIR" run "$TEST_DIR/install-agent-deps.sh"
+  [ "$status" -ne 0 ]
+  grep -F 'https://github.com/zed-industries/zed/releases/download/v1.33.0/zed-linux-x86_64.tar.gz' "$TEST_LOG"
+  ! grep -F 'tar -xzf' "$TEST_LOG" || return 1
+  [ -z "$(find "$TEST_DIR" -maxdepth 1 -name 'zed-linux-*.tar.gz')" ]
 }
 
 @test "install-tools.sh on arm64 fetches and installs arm64 versions" {
