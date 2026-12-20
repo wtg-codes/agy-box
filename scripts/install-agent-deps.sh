@@ -32,6 +32,8 @@ apt-get update && apt-get install -y --no-install-recommends \
     novnc \
     websockify \
     xterm \
+    xfce4-terminal \
+    fonts-dejavu-core \
     pcmanfm \
     dbus-x11 \
     shared-mime-info \
@@ -75,7 +77,7 @@ if [[ "$TARGETARCH" = "arm64" ]]; then
     echo "Installing Chromium for arm64 via xtradeb PPA..."
     mkdir -p /etc/apt/keyrings
     curl -fsSL --retry 5 --retry-delay 2 --connect-timeout 5 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x5301FA4FD93244FBC6F6149982BB6851C64F6880" | gpg --dearmor -o /etc/apt/keyrings/xtradeb.gpg
-    echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/xtradeb.gpg] http://ppa.launchpad.net/xtradeb/apps/ubuntu noble main" > /etc/apt/sources.list.d/xtradeb.list
+    echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/xtradeb.gpg] https://ppa.launchpadcontent.net/xtradeb/apps/ubuntu noble main" > /etc/apt/sources.list.d/xtradeb.list
     apt-get update && apt-get install -y --no-install-recommends chromium && rm -rf /var/lib/apt/lists/*
     
     # Locate chromium binary

@@ -319,3 +319,198 @@ exit 0
     fi
   done
 }
+
+@test "#89: validate_box_name rejects traversal/slashes/leading dash and purge_box_home enforces containment" {
+  local outside="$TEST_DIR/outside-dir"
+  mkdir -p "$outside"
+  echo "keep" > "$outside/keep.txt"
+  create_mock "podman" 'exit 0'
+
+  for bad in "../evil" "a/b" "-dash" ".dot" "a..b" "bad name" "$(printf 'a%.0s' {1..65})"; do
+    run bash -c 'source ./agy-box-manager && get_box_home "$1"' _ "$bad"
+    [ "$status" -ne 0 ]
+  done
+
+  run ./agy-box-manager clean "../evil" --purge -y
+  [ "$status" -ne 0 ]
+  run ./agy-box-manager logs "../evil"
+  [ "$status" -ne 0 ]
+
+  run bash -c 'source ./agy-box-manager && purge_box_home "$1"' _ "$outside"
+  [ "$status" -ne 0 ]
+  [ -f "$outside/keep.txt" ]
+
+  for bad_home in "$HOME" "/" "/etc" "/etc/sub" "/usr" "/var" "/home" "/tmp" "/root" "/opt"; do
+    run ./agy-box-manager install -n agy-box-badhome --home "$bad_home" -y --no-enter
+    [ "$status" -ne 0 ]
+  done
+}
+
+@test "#90: agy-vdi validates WEB_PORT/DISPLAY_PORT, drops compat symlink, and scopes X11 cleanup" {
+  run env AGY_LOG_DISABLED=1 ./rootfs/usr/local/bin/agy-vdi -p 80
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Invalid web port"* ]]
+  run env AGY_LOG_DISABLED=1 ./rootfs/usr/local/bin/agy-vdi -p 70000
+  [ "$status" -ne 0 ]
+  run env AGY_LOG_DISABLED=1 ./rootfs/usr/local/bin/agy-vdi -p 5990
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"out of safe range"* ]]
+  run env AGY_LOG_DISABLED=1 ./rootfs/usr/local/bin/agy-vdi -p "6080;id"
+  [ "$status" -ne 0 ]
+
+  run grep -qF 'VDI_COMPAT_LOG' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -ne 0 ]
+  run grep -qF 'mktemp -d "${TMPDIR:-/tmp}/agy-runtime.XXXXXX"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+
+  run bash -c 'source ./agy-box-manager && _vdi_cleanup_sh stop 105'
+  [ "$status" -eq 0 ]
+  [[ "$output" != *".X*-lock"* ]]
+  [[ "$output" != *"X*"* ]]
+  [[ "$output" == *"/tmp/.X105-lock"* ]]
+  [[ "$output" == *"/tmp/.X11-unix/X105"* ]]
+
+  run grep -F 'exec --user 0' ./agy-box-manager
+  [[ "$output" != *"/tmp/agy-vdi.log"* ]]
+}
+
+@test "#92: injection guards, allowlists, config.env checks, and Wave 2/3 fail-closed fixes" {
+  create_mock "podman" 'exit 0'
+  create_mock "distrobox" 'exit 0'
+
+  # Branch & engine allowlists
+  run ./agy-box-manager install -n agy-box-inj --branch 'main;id' -y --no-enter
+  [ "$status" -ne 0 ]
+  run ./agy-box-manager install -n agy-box-eng --engine evil -y --no-enter
+  [ "$status" -ne 0 ]
+
+  # limits.conf validation
+  printf 'CPU_LIMIT="2 --privileged"\n' > "$HOME/.config/agy-box/limits.conf"
+  run ./agy-box-manager install -n agy-box-lim -y --no-enter
+  [ "$status" -ne 0 ]
+  printf 'CPU_LIMIT="2"\nMEMORY_LIMIT="4g;id"\n' > "$HOME/.config/agy-box/limits.conf"
+  run ./agy-box-manager install -n agy-box-lim -y --no-enter
+  [ "$status" -ne 0 ]
+  rm -f "$HOME/.config/agy-box/limits.conf"
+
+  # Symlinked & world-writable config.env rejected
+  local target_cfg="$TEST_DIR/real.env"
+  printf 'AGY_CONTAINER_MANAGER="podman"\n' > "$target_cfg"
+  chmod 0644 "$target_cfg"
+  ln -sf "$target_cfg" "$HOME/.config/agy-box/config.env"
+  run bash -c 'source ./agy-box-manager && load_config'
+  [ "$status" -ne 0 ]
+  rm -f "$HOME/.config/agy-box/config.env"
+  printf 'AGY_CONTAINER_MANAGER="podman"\n' > "$HOME/.config/agy-box/config.env"
+  chmod 0666 "$HOME/.config/agy-box/config.env"
+  run bash -c 'source ./agy-box-manager && load_config'
+  [ "$status" -ne 0 ]
+  chmod 0600 "$HOME/.config/agy-box/config.env"
+
+  # Unknown AGY_KEYRING_MODE fails closed
+  printf 'AGY_KEYRING_MODE="weird"\n' > "$HOME/.config/agy-box/config.env"
+  run bash -c 'source ./agy-box-manager && load_config'
+  [ "$status" -ne 0 ]
+
+  # Missing arg-shift guards
+  run ./agy-box-manager install --name
+  [ "$status" -ne 0 ]
+  run ./agy-box-manager desktop --port
+  [ "$status" -ne 0 ]
+  run ./agy-box-manager logs --lines
+  [ "$status" -ne 0 ]
+
+  # cmd_desktop ignores -b 127.0.0.1 in sandbox mode with warning
+  local sb_log="$TEST_DIR/sb_loop.log"
+  printf 'AGY_CONTAINER_MANAGER="podman"\nAGY_KEYRING_MODE="isolated"\n' > "$HOME/.config/agy-box/config.env"
+  create_mock "podman" "echo \"podman \$*\" >> '$sb_log'; if [ \"\$1\" = \"ps\" ]; then echo \"agy-box-sb\"; fi; exit 0"
+  run ./agy-box-manager desktop agy-box-sb -b 127.0.0.1 --detach
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Ignoring -b 127.0.0.1"* ]]
+  run grep -F -- "-p 6080 --bind 0.0.0.0" "$sb_log"
+  [ "$status" -eq 0 ]
+
+  # cmd_desktop does NOT fall back to host SSH_AUTH_SOCK when container lacks /run/ssh-agent
+  local ws_log="$TEST_DIR/ws_noagent.log"
+  printf 'AGY_CONTAINER_MANAGER="podman"\nAGY_KEYRING_MODE="host"\nAGY_PROFILE_SEEDING="true"\nAGY_FORWARD_SSH_AGENT="true"\n' > "$HOME/.config/agy-box/config.env"
+  create_mock "podman" '
+echo "podman $*" >> "'"$ws_log"'"
+if [ "$1" = "ps" ]; then echo "agy-box-ws";
+elif [ "$1" = "inspect" ] && [[ "$*" == *"manager"* ]]; then echo "distrobox";
+elif [ "$1" = "inspect" ] && [[ "$*" == *"State.Running"* ]]; then echo "true";
+elif [ "$1" = "exec" ] && [[ "$*" == *"test -e /run/ssh-agent"* ]]; then exit 1;
+elif [ "$1" = "exec" ] && [[ "$*" == *"pgrep"* ]]; then [ -f "'"$TEST_DIR"'/ws_na_up" ] && exit 0 || exit 1;
+elif [ "$1" = "exec" ] && [ "$2" = "-d" ]; then touch "'"$TEST_DIR"'/ws_na_up";
+fi
+exit 0
+'
+  run env SSH_AUTH_SOCK="$FAKE_SOCK" ./agy-box-manager desktop agy-box-ws --detach
+  [ "$status" -eq 0 ]
+  run grep -F "SSH_AUTH_SOCK" "$ws_log"
+  [ "$status" -ne 0 ]
+
+  # cmd_enter strips D-Bus/keyring/SSH agent env vars in isolated workstation mode
+  local ent_log="$TEST_DIR/ws_enter_env.log"
+  printf 'AGY_CONTAINER_MANAGER="podman"\nAGY_KEYRING_MODE="isolated"\n' > "$HOME/.config/agy-box/config.env"
+  create_mock "distrobox" "env > '$ent_log'; exit 0"
+  run env DBUS_SESSION_BUS_ADDRESS="unix:path=/tmp/host" GNOME_KEYRING_CONTROL="/tmp/gkr" SSH_AUTH_SOCK="$FAKE_SOCK" ./agy-box-manager enter agy-box-ws -- true
+  [ "$status" -eq 0 ]
+  run grep -E '^(DBUS_SESSION_BUS_ADDRESS|GNOME_KEYRING_CONTROL|SSH_AUTH_SOCK)=' "$ent_log"
+  [ "$status" -ne 0 ]
+  run grep -qxF 'AGY_KEYRING_MODE=isolated' "$ent_log"
+  [ "$status" -eq 0 ]
+
+  # _vdi_url_host IPv6 formatting
+  run bash -c 'source ./agy-box-manager && echo "$(_vdi_url_host ::1)|$(_vdi_url_host ::)|$(_vdi_url_host 0.0.0.0)"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "[::1]|[::1]|127.0.0.1" ]
+
+  # log_write redacts -e values and logs are 0600
+  run bash -c 'source ./agy-box-manager && CURRENT_BOX_NAME="" && log_write "[CMD] podman exec -e SECRET_TOKEN=supersecret --env API_KEY=topsecret box true"'
+  [ "$status" -eq 0 ]
+  run grep -F "supersecret" "$AGY_LOG_DIR/agy-box-manager.log"
+  [ "$status" -ne 0 ]
+  run grep -F "topsecret" "$AGY_LOG_DIR/agy-box-manager.log"
+  [ "$status" -ne 0 ]
+  run grep -F "SECRET_TOKEN=[REDACTED]" "$AGY_LOG_DIR/agy-box-manager.log"
+  [ "$status" -eq 0 ]
+  [ "$(stat -c '%a' "$AGY_LOG_DIR/agy-box-manager.log")" = "600" ]
+
+  # agy-vdi _load_env_dir: no xargs, blocks dangerous keys, skips host dir when isolated
+  local host_home="$TEST_DIR/hosthome"
+  mkdir -p "$host_home/.config/environment.d" "$HOME/.config/environment.d"
+  printf 'HOST_SECRET=fromhost\nLD_PRELOAD=/evil.so\nPATH=/evil\nBASH_ENV=/evil\nIFS=x\n' > "$host_home/.config/environment.d/10-test.conf"
+  printf 'SAFE_VAR="ok"\nLD_LIBRARY_PATH=/evil\n123BAD=nope\n' > "$HOME/.config/environment.d/10-local.conf"
+  run bash -c 'sed -n "/^_load_env_dir()/,/^}/p" ./rootfs/usr/local/bin/agy-vdi | grep -v "^[[:space:]]*#" | grep -q "xargs"'
+  [ "$status" -ne 0 ]
+  run bash -c '
+    export AGY_KEYRING_MODE=isolated DISTROBOX_HOST_HOME="'"$host_home"'" HOME="'"$HOME"'"
+    source <(sed -n "1,/^DISPLAY_PORT=/p" ./rootfs/usr/local/bin/agy-vdi | grep -v "^set -")
+    echo "SAFE=${SAFE_VAR:-}|HOST=${HOST_SECRET:-}|LD=${LD_PRELOAD:-}|LDL=${LD_LIBRARY_PATH:-}|BENV=${BASH_ENV:-}|PATHOK=$([ "$PATH" != "/evil" ] && echo yes)"
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = "SAFE=ok|HOST=|LD=|LDL=|BENV=|PATHOK=yes" ]
+
+  # Unsafe SSH_AUTH_SOCK (colon/whitespace/metachar) skipped in workstation install
+  local sock_log="$TEST_DIR/bad_sock.log"
+  local bad_sock="$TEST_DIR/bad:sock.agent"
+  python3 -c "import socket, sys; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1)" "$bad_sock" &
+  local bs_pid=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$bad_sock" ] && break; sleep 0.1; done
+  printf 'AGY_CONTAINER_MANAGER="podman"\nAGY_PROFILE_SEEDING="true"\nAGY_FORWARD_SSH_AGENT="true"\n' > "$HOME/.config/agy-box/config.env"
+  create_mock "distrobox" "echo \"distrobox \$*\" >> '$sock_log'; exit 0"
+  create_mock "podman" 'exit 0'
+  run env SSH_AUTH_SOCK="$bad_sock" ./agy-box-manager install -n agy-box-badsock --mode workstation -y --no-enter
+  kill "$bs_pid" 2>/dev/null || true
+  wait "$bs_pid" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"unsafe characters in SSH_AUTH_SOCK"* ]]
+  run grep -F "ssh-agent" "$sock_log"
+  [ "$status" -ne 0 ]
+
+  # run_step_live uses SHELL=/bin/sh and grep -qxF uses --
+  run grep -qF 'SHELL=/bin/sh script -qefc' ./agy-box-manager
+  [ "$status" -eq 0 ]
+  run bash -c 'grep -E "grep -qxF " ./agy-box-manager | grep -v -- "grep -qxF -- "'
+  [ "$status" -ne 0 ]
+}

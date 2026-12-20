@@ -1,12 +1,12 @@
 # IceWM Start Menu for agy-box VDI desktop
 
-prog "Terminal" "utilities-terminal" xterm -fa 'Monospace' -fs 12 -bg '#1a1b2e' -fg '#e0e0e0' -geometry 100x35
+prog "Terminal" "utilities-terminal" xfce4-terminal --title="agy-box Terminal" --geometry=110x36
 prog "Google Chrome" "/usr/share/pixmaps/google-chrome.png" /usr/bin/google-chrome-stable
 prog "Google Antigravity" "/usr/share/pixmaps/antigravity.png" /usr/local/bin/antigravity
-prog "Visual Studio Code" "/usr/share/pixmaps/vscode.png" /usr/bin/code
+prog "Visual Studio Code" "/usr/share/pixmaps/vscode.png" /usr/local/bin/code
 prog "Zed" "/usr/share/pixmaps/zed.png" /usr/local/bin/zed
-prog "Antigravity CLI (agy)" "utilities-terminal" xterm -fa 'Monospace' -fs 12 -bg '#1a1b2e' -fg '#e0e0e0' -geometry 100x35 -e agy
-prog "Python SDK & ADK" "python" xterm -fa 'Monospace' -fs 12 -bg '#1a1b2e' -fg '#e0e0e0' -geometry 100x35 -hold -e python3 -c "import google.antigravity, importlib.metadata; print('Google Antigravity SDK v' + importlib.metadata.version('google-antigravity')); print('Imported successfully!'); exec(compile('import code; code.interact(local=globals())', '<string>', 'exec'))"
+prog "Antigravity CLI (agy)" "utilities-terminal" xfce4-terminal --title="Antigravity CLI (agy)" --geometry=110x36 -x agy
+prog "Python SDK & ADK" "python" xfce4-terminal --title="Python SDK & ADK" --geometry=110x36 --hold -x python3 -c "import google.antigravity, importlib.metadata; print('Google Antigravity SDK v' + importlib.metadata.version('google-antigravity')); print('Imported successfully!'); exec(compile('import code; code.interact(local=globals())', '<string>', 'exec'))"
 
 separator
 

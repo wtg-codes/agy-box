@@ -33,27 +33,42 @@ case ":${PATH}:" in
     *) export PATH="${HOME}/.local/bin:${PATH}" ;;
 esac
 
-# Load and export environment variables defined in environment.d
+# Load and export environment variables defined in environment.d (no xargs, allowlisted keys)
 _load_env_dir() {
-    local dir="$1"
-    if [ -d "$dir" ]; then
-        for conf in "$dir"/*.conf; do
-            if [ -f "$conf" ]; then
-                while IFS= read -r line || [ -n "$line" ]; do
-                    # Ignore comments, empty lines, and lines without =
-                    if [[ ! "$line" =~ ^[[:space:]]*# ]] && [[ "$line" =~ = ]]; then
-                        key=$(echo "$line" | cut -d= -f1 | xargs)
-                        val=$(echo "$line" | cut -d= -f2- | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')
-                        export "$key"="$val"
-                    fi
-                done < "$conf"
+    local dir="$1" conf line key val
+    [[ -n "$dir" && -d "$dir" ]] || return 0
+    for conf in "$dir"/*.conf; do
+        [[ -f "$conf" && ! -L "$conf" ]] || continue
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            line="${line%$'\r'}"
+            [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+            [[ "$line" == *=* ]] || continue
+            key="${line%%=*}"
+            val="${line#*=}"
+            key="${key#"${key%%[![:space:]]*}"}"
+            key="${key%"${key##*[![:space:]]}"}"
+            [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+            case "$key" in
+                LD_PRELOAD|LD_LIBRARY_PATH|PATH|BASH_ENV|ENV|IFS|SHELLOPTS|BASHOPTS|PS4) continue ;;
+            esac
+            val="${val#"${val%%[![:space:]]*}"}"
+            val="${val%"${val##*[![:space:]]}"}"
+            if [[ "$val" == \"*\" && ${#val} -ge 2 ]]; then
+                val="${val#\"}"
+                val="${val%\"}"
+            elif [[ "$val" == \'*\' && ${#val} -ge 2 ]]; then
+                val="${val#\'}"
+                val="${val%\'}"
             fi
-        done
-    fi
+            export "${key}=${val}"
+        done < "$conf"
+    done
 }
 
-# Source the host home's environment.d first (Distrobox bind-mounts the host home)
-_load_env_dir "${DISTROBOX_HOST_HOME:+${DISTROBOX_HOST_HOME}/.config/environment.d}"
+# Source host environment.d only when explicitly in host keyring mode (fail-closed)
+if [[ "${AGY_KEYRING_MODE:-host}" == "host" && -n "${DISTROBOX_HOST_HOME:-}" ]]; then
+    _load_env_dir "${DISTROBOX_HOST_HOME}/.config/environment.d"
+fi
 # Then source the container's isolated home environment.d (overrides host values)
 _load_env_dir "${HOME}/.config/environment.d"
 
@@ -73,7 +88,7 @@ NC='\033[0m'
 
 VDI_STATE_DIR="${AGY_BOX_STATE_DIR:-${HOME}/.local/state/agy-box}"
 VDI_LOG_FILE="${VDI_STATE_DIR}/vdi.log"
-VDI_COMPAT_LOG="${AGY_VDI_COMPAT_LOG:-/tmp/agy-vdi.log}"
+CREATED_RUNTIME_DIR=""
 
 vdi_log() {
     local tag="$1"
@@ -170,20 +185,33 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# Initialize container-side structured log file & /tmp/agy-vdi.log symlink
+# Initialize container-side structured log file (mode 0600, no /tmp symlink)
 if [[ "${AGY_LOG_DISABLED:-0}" != "1" ]]; then
-    mkdir -p "$VDI_STATE_DIR" 2>/dev/null || true
-    touch "$VDI_LOG_FILE" 2>/dev/null || true
-    if [[ -f "$VDI_LOG_FILE" ]]; then
-        ln -sf "$VDI_LOG_FILE" "$VDI_COMPAT_LOG" 2>/dev/null || true
-    fi
+    (umask 077 && mkdir -p "$VDI_STATE_DIR" && touch "$VDI_LOG_FILE") 2>/dev/null || true
+    chmod 0600 "$VDI_LOG_FILE" 2>/dev/null || true
 fi
 
+# Strictly validate WEB_PORT (integer 1024..65535) and derived DISPLAY_PORT (>= 10)
+if [[ ! "$WEB_PORT" =~ ^[0-9]+$ ]] || (( 10#$WEB_PORT < 1024 || 10#$WEB_PORT > 65535 )); then
+    echo -e "${RED}[ERROR] Invalid web port '${WEB_PORT}' (expected integer 1024..65535).${NC}" >&2
+    vdi_log "ERROR" "Invalid web port '${WEB_PORT}'; aborting VDI startup"
+    vdi_log "EXIT" "rc=1 invalid web port"
+    exit 1
+fi
+WEB_PORT=$((10#$WEB_PORT))
+
 # Compute port offsets to avoid X11 and VNC collisions when running multiple instances
-if [[ "$WEB_PORT" =~ ^[0-9]+$ ]] && [[ "$WEB_PORT" -ne 6080 ]]; then
+if [[ "$WEB_PORT" -ne 6080 ]]; then
     PORT_OFFSET=$((WEB_PORT - 6080))
     DISPLAY_PORT=$((99 + PORT_OFFSET))
     VNC_PORT=$((5900 + PORT_OFFSET))
+fi
+
+if [[ ! "$DISPLAY_PORT" =~ ^[0-9]+$ ]] || (( DISPLAY_PORT < 10 )) || (( VNC_PORT < 1024 || VNC_PORT > 65535 )); then
+    echo -e "${RED}[ERROR] Derived display :${DISPLAY_PORT} / VNC port ${VNC_PORT} out of safe range (DISPLAY_PORT >= 10, VNC_PORT 1024..65535) for web port ${WEB_PORT}.${NC}" >&2
+    vdi_log "ERROR" "Derived display :${DISPLAY_PORT} / VNC port ${VNC_PORT} out of range for web port ${WEB_PORT}"
+    vdi_log "EXIT" "rc=1 port out of range"
+    exit 1
 fi
 
 # Validate and extract width and height
@@ -233,9 +261,15 @@ cleanup() {
         kill "$LOCAL_DBUS_PID" 2>/dev/null || true
     fi
 
-    # Clean up lock files
-    rm -f "/tmp/.X${DISPLAY_PORT}-lock" || true
-    rm -f "/tmp/.X11-unix/X${DISPLAY_PORT}" || true
+    # Clean up lock files strictly for this session's display
+    if [[ "${DISPLAY_PORT:-}" =~ ^[0-9]+$ ]]; then
+        rm -f "/tmp/.X${DISPLAY_PORT}-lock" || true
+        rm -f "/tmp/.X11-unix/X${DISPLAY_PORT}" || true
+    fi
+
+    if [[ -n "${CREATED_RUNTIME_DIR:-}" ]]; then
+        rm -rf "$CREATED_RUNTIME_DIR" || true
+    fi
 
     echo -e "${GREEN}[SUCCESS] VDI cleanup complete. Bye!${NC}"
     vdi_log "INFO" "VDI session cleanup complete"
@@ -369,14 +403,14 @@ _dbus_has_secrets_service() {
     return 1
 }
 
-if [[ "${AGY_KEYRING_MODE:-host}" == "isolated" ]]; then
+if [[ "${AGY_KEYRING_MODE:-host}" != "host" ]]; then
     unset DBUS_SESSION_BUS_ADDRESS
 fi
 
 if ! _dbus_bus_reachable; then
     if [[ -z "${XDG_RUNTIME_DIR:-}" || ! -d "${XDG_RUNTIME_DIR}" || ! -w "${XDG_RUNTIME_DIR}" ]]; then
-        XDG_RUNTIME_DIR="/tmp/agy-runtime-$(id -u)"
-        mkdir -p "$XDG_RUNTIME_DIR"
+        CREATED_RUNTIME_DIR=$(mktemp -d "${TMPDIR:-/tmp}/agy-runtime.XXXXXX")
+        XDG_RUNTIME_DIR="$CREATED_RUNTIME_DIR"
         chmod 700 "$XDG_RUNTIME_DIR"
         export XDG_RUNTIME_DIR
     fi
@@ -392,12 +426,16 @@ if ! _dbus_bus_reachable; then
     fi
     export AGY_PASSWORD_STORE=basic
     vdi_log "INFO" "Keyring mode: AGY_PASSWORD_STORE=basic (session bus started locally)"
-elif [[ "${AGY_KEYRING_MODE:-host}" == "isolated" ]] || ! _dbus_has_secrets_service; then
+elif [[ "${AGY_KEYRING_MODE:-host}" != "host" ]] || ! _dbus_has_secrets_service; then
     export AGY_PASSWORD_STORE=basic
     vdi_log "INFO" "Keyring mode: AGY_PASSWORD_STORE=basic (isolated or org.freedesktop.secrets absent)"
 else
     vdi_log "INFO" "Keyring mode: host SecretService active over ${DBUS_SESSION_BUS_ADDRESS:-session-bus}"
 fi
+
+# Ensure 256-color/truecolor terminal environment for IceWM and terminal apps
+export TERM="xterm-256color"
+export COLORTERM="truecolor"
 
 # 1. Start Xvfb (Virtual Framebuffer)
 echo -e "${BLUE}[INFO] Starting Xvfb virtual display :${DISPLAY_PORT} with resolution ${WIDTH}x${HEIGHT}...${NC}"
@@ -484,8 +522,12 @@ fi
 echo ""
 echo -e "${YELLOW}Press [q] or [Ctrl+C] to stop the virtual desktop session.${NC}"
 
-# 5. Set up the desktop environment
-if command -v xterm &>/dev/null; then
+# 5. Set up the desktop environment (prefer xfce4-terminal; keep xterm as fallback)
+if command -v xfce4-terminal &>/dev/null; then
+    echo -e "${BLUE}[INFO] Launching terminal...${NC}"
+    vdi_log "CMD" "xfce4-terminal --title='agy-box Terminal' --geometry=110x36+50+50"
+    xfce4-terminal --title='agy-box Terminal' --geometry=110x36+50+50 &
+elif command -v xterm &>/dev/null; then
     echo -e "${BLUE}[INFO] Launching terminal...${NC}"
     vdi_log "CMD" "xterm -T 'agy-box Terminal'"
     xterm -fa 'Monospace' -fs 12 -bg '#1a1b2e' -fg '#e0e0e0' -geometry 100x35+50+50 -T 'agy-box Terminal' &

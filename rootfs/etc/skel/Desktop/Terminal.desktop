@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Terminal
-Exec=xterm -fa 'Monospace' -fs 12 -bg '#1a1b2e' -fg '#e0e0e0' -geometry 100x35
+Exec=xfce4-terminal --title="agy-box Terminal" --geometry=110x36
 Icon=utilities-terminal
 Terminal=false
 Categories=System;

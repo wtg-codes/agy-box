@@ -270,3 +270,16 @@ sys.exit(proc.wait())
   [ "$status" -eq 7 ]
   [ ! -s "$script_log" ]
 }
+
+@test "#88: agy-vdi exports TERM=xterm-256color, COLORTERM=truecolor, and prefers xfce4-terminal over xterm" {
+  run grep -qF 'export TERM="xterm-256color"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'export COLORTERM="truecolor"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF "xfce4-terminal --title='agy-box Terminal' --geometry=110x36+50+50" ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  local xfce_line xterm_line
+  xfce_line=$(grep -n 'command -v xfce4-terminal' ./rootfs/usr/local/bin/agy-vdi | cut -d: -f1)
+  xterm_line=$(grep -n 'command -v xterm' ./rootfs/usr/local/bin/agy-vdi | cut -d: -f1)
+  [ -n "$xfce_line" ] && [ -n "$xterm_line" ] && [ "$xfce_line" -lt "$xterm_line" ]
+}

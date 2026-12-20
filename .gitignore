@@ -1,0 +1,15 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+
+# Environment files and local secrets
+.env*
+
+# Node dependencies (e.g. local Bats install)
+node_modules/
+
+# Logs
+*.log
+
+# Generated SBOM artifacts
+sbom*.spdx.json

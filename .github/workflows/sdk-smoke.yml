@@ -3,7 +3,7 @@ name: Antigravity SDK smoke test
 
 # Live, budget-capped agent turns against real models using the SDK version
 # pinned in scripts/install-agent-toolchain.sh. Never runs on pull requests
-# (it uses secrets and the private cluster endpoint).
+# (it uses secrets and a configured endpoint).
 "on":
   push:
     branches: [main]
@@ -23,11 +23,11 @@ permissions:
   contents: read
 
 jobs:
-  # Local inference on the DGX Spark cluster (OpenAI-compatible vLLM endpoint):
-  # no cloud credentials. Configure via repository variables
-  # SDK_SMOKE_BASE_URL (skipped cleanly when unset) and SDK_SMOKE_MODEL.
-  spark-cluster:
-    name: SDK → DGX Spark cluster (LocalOpenAIAgentConfig)
+  # Inference against an OpenAI-compatible endpoint: no cloud credentials.
+  # Configure via repository variables SDK_SMOKE_BASE_URL (skipped cleanly
+  # when unset) and SDK_SMOKE_MODEL.
+  openai-compatible:
+    name: SDK → OpenAI-compatible endpoint (LocalOpenAIAgentConfig)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -37,17 +37,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Check cluster endpoint
+      - name: Check OpenAI-compatible endpoint
         id: probe
         run: |
           if [ -z "${SDK_SMOKE_BASE_URL}" ]; then
             echo "up=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::SDK_SMOKE_BASE_URL repository variable is not set; skipping the live cluster test."
+            echo "::notice::SDK_SMOKE_BASE_URL repository variable is not set; skipping the live OpenAI-compatible endpoint test."
           elif curl -fsS -m 10 "${SDK_SMOKE_BASE_URL}/models" > /dev/null; then
             echo "up=true" >> "$GITHUB_OUTPUT"
           else
             echo "up=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Cluster endpoint ${SDK_SMOKE_BASE_URL} is not reachable; skipping the live cluster test."
+            echo "::warning::Configured OpenAI-compatible endpoint is not reachable; skipping the live test."
           fi
 
       - name: Install pinned Antigravity SDK
@@ -60,7 +60,8 @@ jobs:
 
       - name: Run smoke test
         if: steps.probe.outputs.up == 'true'
-        run: '"${RUNNER_TEMP}/sdk-venv/bin/python" tests/sdk/smoke.py openai'
+        run: |
+          "${RUNNER_TEMP}/sdk-venv/bin/python" tests/sdk/smoke.py openai
 
   # Hosted Gemini. Skipped (with a notice) until the GEMINI_API_KEY repository
   # secret is added.
@@ -94,4 +95,5 @@ jobs:
 
       - name: Run smoke test
         if: steps.key.outputs.present == 'true'
-        run: '"${RUNNER_TEMP}/sdk-venv/bin/python" tests/sdk/smoke.py gemini'
+        run: |
+          "${RUNNER_TEMP}/sdk-venv/bin/python" tests/sdk/smoke.py gemini

@@ -276,10 +276,17 @@ UVEOF
   [[ "$output" == *"do not run as root"* ]]
 }
 
-@test "Containerfile bakes toolchain with --system and ships the installer" {
+@test "Containerfile bakes toolchain with --system, hardens shell/user/license, and ships the installer" {
   grep -E 'install-agent-toolchain.sh --system' Containerfile
   grep -E '^COPY scripts/install-agent-toolchain.sh /usr/local/bin/agy-install-toolchain$' Containerfile
   grep -F '/usr/local/bin/agy-install-toolchain' Containerfile | grep -v '^COPY'
+  grep -F 'LABEL org.opencontainers.image.licenses="MIT"' Containerfile
+  grep -F 'passwd -l agyuser' Containerfile
+  refute_grep -F 'agyuser:agyuser' Containerfile
+  local shell_line run_line
+  shell_line="$(grep -n '^SHELL \["/bin/bash", "-o", "pipefail", "-c"\]$' Containerfile | head -n1 | cut -d: -f1)"
+  run_line="$(grep -n '^RUN ' Containerfile | head -n1 | cut -d: -f1)"
+  [ -n "$shell_line" ] && [ -n "$run_line" ] && [ "$shell_line" -lt "$run_line" ]
 }
 
 @test "agy-box-manager: no references to the removed /usr/bin/agy" {
@@ -292,13 +299,16 @@ UVEOF
   [ "$output" = "sourced-ok" ]
 }
 
-@test "agy-box-manager: detect_runtime honors DBX_CONTAINER_MANAGER when on PATH" {
+@test "agy-box-manager: detect_runtime honors DBX_CONTAINER_MANAGER allowlist (podman|docker)" {
   create_mock "custom-engine" 'exit 0'
   create_mock "podman" 'exit 0'
   create_mock "docker" 'exit 0'
-  run bash -c 'source ./agy-box-manager && DBX_CONTAINER_MANAGER="custom-engine" detect_runtime'
+  run bash -c 'source ./agy-box-manager && DBX_CONTAINER_MANAGER="docker" detect_runtime'
   [ "$status" -eq 0 ]
-  [ "$output" = "custom-engine" ]
+  [ "$output" = "docker" ]
+
+  run bash -c 'source ./agy-box-manager && DBX_CONTAINER_MANAGER="custom-engine" detect_runtime'
+  [ "$status" -ne 0 ]
 }
 
 @test "agy-box-manager: detect_runtime falls back to podman when DBX_CONTAINER_MANAGER is unset" {
@@ -404,4 +414,65 @@ EOF2
   [ "$status" -eq 0 ]
   [[ "$output" == *"recommend chmod 0600"* ]]
   [[ "$output" == *"contains literal clientSecret"* ]]
+}
+
+@test "IceWM and desktop terminal launchers use xfce4-terminal with dark theme and profile.d exports truecolor" {
+  [ -f rootfs/etc/skel/.config/xfce4/terminal/terminalrc ]
+  grep -F 'ColorBackground=#1a1b2e' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+  grep -F 'ColorForeground=#e0e0e0' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+  grep -F 'FontName=DejaVu Sans Mono 12' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+  grep -F 'ScrollingLines=10000' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+  grep -F 'MiscDefaultGeometry=110x36' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+  grep -F 'MiscMenubarDefault=FALSE' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+
+  for f in \
+    rootfs/etc/X11/icewm/keys \
+    rootfs/etc/X11/icewm/menu \
+    rootfs/etc/X11/icewm/toolbar \
+    rootfs/usr/share/applications/agy-terminal.desktop \
+    rootfs/etc/skel/Desktop/Terminal.desktop \
+    rootfs/etc/skel/Desktop/AntigravityCLI.desktop \
+    rootfs/etc/skel/Desktop/AntigravitySDK.desktop; do
+    grep -F 'xfce4-terminal' "$f"
+    refute_grep -E '(^|[[:space:]=])xterm([[:space:]]|$)' "$f"
+  done
+
+  grep -F -- '-x agy' rootfs/etc/X11/icewm/menu
+  grep -F -- '--hold -x python3 -c' rootfs/etc/X11/icewm/menu
+  grep -F -- '-x sh -c "cd && exec agy"' rootfs/etc/skel/Desktop/AntigravityCLI.desktop
+  grep -F -- '--hold -x python3 -c' rootfs/etc/skel/Desktop/AntigravitySDK.desktop
+
+  run env TERM=xterm DISPLAY=:99 COLORTERM='' sh -c '. ./rootfs/etc/profile.d/agy-toolchain.sh && printf "%s|%s\n" "$TERM" "$COLORTERM"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "xterm-256color|truecolor" ]
+}
+
+@test "entrypoint.sh validates PUID/PGID >= 1000, prunes .config/gcloud, locks password, and supports AGY_DISABLE_SUDO" {
+  create_mock "id" 'echo 0'
+
+  for bad_val in 0 999 -1 abc; do
+    run env PUID="$bad_val" PGID=9000 ./rootfs/usr/local/bin/entrypoint.sh true
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"PUID"* ]]
+
+    run env PUID=9000 PGID="$bad_val" ./rootfs/usr/local/bin/entrypoint.sh true
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"PGID"* ]]
+  done
+
+  grep -F 'passwd -l agyuser' rootfs/usr/local/bin/entrypoint.sh
+  refute_grep -F 'agyuser:agyuser' rootfs/usr/local/bin/entrypoint.sh
+  grep -F -- '-prune' rootfs/usr/local/bin/entrypoint.sh
+  grep -F 'AGY_DISABLE_SUDO' rootfs/usr/local/bin/entrypoint.sh
+  grep -F 'AGY_CHOWN_WORKSPACE' rootfs/usr/local/bin/entrypoint.sh
+}
+
+@test "install-agent-toolchain.sh never silently overwrites /usr/local/bin/antigravity via sudo" {
+  refute_grep -F 'sudo cp -f "$BIN_DIR/antigravity" /usr/local/bin/antigravity' scripts/install-agent-toolchain.sh
+  grep -F 'Refusing to overwrite it via sudo' scripts/install-agent-toolchain.sh
+}
+
+@test "devcontainer.json is valid JSON and sets remoteUser to agyuser" {
+  python3 -m json.tool .devcontainer/devcontainer.json >/dev/null
+  grep -F '"remoteUser": "agyuser"' .devcontainer/devcontainer.json
 }
