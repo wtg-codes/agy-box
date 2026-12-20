@@ -1,7 +1,9 @@
 # ADR-0004: Interactive Setup Assistant Hook in `/etc/profile.d/`
 
 ## Status
-Accepted
+Superseded
+
+> **Historical record:** `/etc/profile.d/agy-setup-check.sh` and `/usr/local/bin/agy-setup-helper` have been removed from the image and `rootfs/` overlay. First-run initialization is now handled cleanly by `agy-box-manager` (creating `~/.config/agy-box/config.env` and isolated box homes under `~/.config/agy-box/homes/<box>`), `rootfs/usr/local/bin/entrypoint.sh` (seeding `/etc/skel` for standalone sandbox containers), `rootfs/etc/profile.d/agy-toolchain.sh`, and on-demand diagnostics via `agy-doctor`. The `docs/diagrams/setup-assistant.mmd` diagram and its rendered assets have been removed.
 
 ## Context
 First-time startup in a developer sandbox requires several setup steps and verification checks (such as loading environment files, seeding browser profiles, configuring Git credentials, setting up API keys, and auditing permissions). If these checks are missed, developers encounter silent failures later.

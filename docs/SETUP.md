@@ -8,27 +8,41 @@ This guide details the system prerequisites, installation instructions, and reso
 
 To run `agy-box`, your host machine requires:
 - **Linux OS on x86_64 (amd64) or aarch64 (arm64)** (with systemd and standard user namespaces enabled). The `ghcr.io/wtg-codes/agy-box` image is published natively for both `linux/amd64` and `linux/arm64`, supporting PCs, servers, NVIDIA DGX Spark workstations, Apple Silicon (Asahi Linux), and ChromeOS Crostini.
-- **Distrobox** (version `1.4.0` or newer).
-- **A compatible container engine**:
+- **A compatible container engine (required)**:
   - 🍎 **Podman** (Highly Recommended for native rootless user mappings and safety).
   - 🐳 **Docker** (Advisable with rootless configurations or user group mappings).
+- **Distrobox** (`1.4.0` or newer, **optional — `--mode workstation` only**): Needed only if you want host-integrated workstation mode (host Wayland/X11, audio, and D-Bus SecretService forwarding). Default standalone `--mode sandbox` runs directly on rootless Podman or Docker without Distrobox.
 
 ### Quick Installation Guides
 
+> [!TIP]
+> Omit `distrobox` below if you only plan to run the default isolated sandbox mode (`--mode sandbox`).
+
 #### Fedora / Silverblue / Kinoite:
 ```bash
-sudo dnf install distrobox podman
+# Default sandbox mode:
+sudo dnf install podman
+
+# Optional: add distrobox for --mode workstation
+sudo dnf install distrobox
 ```
 
 #### Ubuntu / Debian:
 ```bash
-sudo apt update
-sudo apt install distrobox podman
+# Default sandbox mode:
+sudo apt update && sudo apt install podman
+
+# Optional: add distrobox for --mode workstation
+sudo apt install distrobox
 ```
 
 #### Arch Linux:
 ```bash
-sudo pacman -S distrobox podman
+# Default sandbox mode:
+sudo pacman -S podman
+
+# Optional: add distrobox for --mode workstation
+sudo pacman -S distrobox
 ```
 
 ---
@@ -41,28 +55,34 @@ sudo pacman -S distrobox podman
 
 - **The Fix (Option A - Highly Recommended):** Install Podman, which resolves user namespace mappings natively. Once installed, `agy-box-manager` will automatically prioritize it over Docker.
 - **The Fix (Option B):** Add your host user to the standard system Docker group and configure rootless namespaces. Follow the [Docker Rootless Mode Documentation](https://docs.docker.com/engine/security/rootless/).
-- **The Fix (Option C - Automated Fallback):** `agy-box-manager` automatically injects user/group ID mapping parameters (`--additional-flags "--user $(id -u):$(id -g)"`) to Distrobox if it detects Docker is running, but using rootless container storage is still recommended.
+- **The Fix (Option C - Automated Fallback for `--mode workstation`):** When using Distrobox (`--mode workstation`) with Docker, `agy-box-manager` automatically injects user/group ID mapping parameters (`--additional-flags "--user $(id -u):$(id -g)"`), though using rootless container storage is still recommended.
 
 ---
 
 ### Q2: My GUI applications or text editors refuse to open from inside the container.
-> [!WARNING]
-> **Why it happens:** Your host's window manager (Wayland or X11) is blocking connection attempts from outside the standard host namespace.
+> [!NOTE]
+> **Workstation mode (`--mode workstation`, Distrobox) only.** In default `--mode sandbox`, host display sockets are intentionally isolated; run `agy-box-manager desktop` to use the browser-based noVNC VDI (bound to `127.0.0.1` by default).
 
-- **The Fix:** Grant local X11 access on your host system terminal, then enter your session:
+> [!WARNING]
+> **Why it happens (workstation mode):** Your host's window manager (Wayland or X11) is blocking connection attempts from outside the standard host namespace.
+
+- **The Fix:** Grant local X11 access on your host system terminal, then enter your workstation box:
   ```bash
   # On your host system terminal:
   xhost +local:
 
-  # Restart or enter your environment:
+  # Enter your workstation environment:
   agy-box-manager enter
   ```
 
 ---
 
 ### Q3: Commands or CLI tools I exported do not work in my host terminal.
+> [!NOTE]
+> **Workstation mode (`--mode workstation`, Distrobox) only.** Sandbox mode does not export container binaries to your host terminal.
+
 > [!IMPORTANT]
-> **Why it happens:** Your system shell does not know where to look for the custom wrapper binaries exported by Distrobox.
+> **Why it happens (workstation mode):** Your system shell does not know where to look for the custom wrapper binaries exported by Distrobox (or `~/.local/bin/agy-box-manager` after `agy-box-manager install-global`).
 
 - **The Fix:** Ensure that `~/.local/bin` is configured in your system's global `$PATH` environment variable. Add the following line to the end of your `~/.bashrc` or `~/.zshrc`:
   ```bash
@@ -76,13 +96,13 @@ sudo pacman -S distrobox podman
 > [!NOTE]
 > **Why it happens:** Some team environments mandate Docker or have specific proxy and registry rules defined exclusively for Docker.
 
-- **The Fix (`agy-box-manager`):** `agy-box-manager` honors `DBX_CONTAINER_MANAGER` when set in your environment (as long as the binary exists on `$PATH`). Simply export the variable before running manager commands:
+- **The Fix (`agy-box-manager`):** Set `AGY_CONTAINER_MANAGER="docker"` in `~/.config/agy-box/config.env`, or export `DBX_CONTAINER_MANAGER` before running manager commands (as long as the binary exists on `$PATH`):
   ```bash
   export DBX_CONTAINER_MANAGER="docker"
   agy-box-manager install
   ```
 
-- **The Fix (plain Distrobox):** Create a configuration file at `~/.distroboxrc` on your host and manually define the execution runtime:
+- **The Fix (plain Distrobox — `--mode workstation` / direct Distrobox only):** Create a configuration file at `~/.distroboxrc` on your host and manually define the execution runtime:
   ```bash
   # Force Docker engine globally
   DBX_CONTAINER_MANAGER="docker"
@@ -98,19 +118,37 @@ sudo pacman -S distrobox podman
 
 ---
 
-### Q5: How do I configure my environment with the First-Run Setup Wizard?
+### Q5: How do I configure `agy-box-manager` defaults and options?
 > [!NOTE]
-> `agy-box-manager` provides an interactive setup wizard that prompts you for your preferred container engine, keyring security mode, default IDE, and profile seeding preferences.
+> `agy-box-manager` has no separate `wizard` subcommand. On first run, it automatically initializes `~/.config/agy-box/config.env` with safe defaults (auto-detecting `DBX_CONTAINER_MANAGER`, then `podman`, then `docker`):
 
-Run:
 ```bash
-agy-box-manager wizard
+AGY_CONTAINER_MANAGER="podman"   # "podman" or "docker"
+AGY_CONTAINER_ENGINE="podman"    # Matches AGY_CONTAINER_MANAGER
+AGY_DEFAULT_MODE="sandbox"       # "sandbox" (default) or "workstation" (requires Distrobox)
+AGY_KEYRING_MODE="isolated"      # Mode-aware default when omitted: "isolated" (sandbox) / "host" (workstation)
+AGY_PROFILE_SEEDING="false"      # "true" mounts ~/.gitconfig, ~/.ssh, ~/.config/gcloud read-only
+AGY_FORWARD_SSH_AGENT="false"    # Opt-in workstation-only SSH_AUTH_SOCK forwarding (requires AGY_PROFILE_SEEDING="true")
+AGY_VDI_BIND="127.0.0.1"         # Loopback-only default; "0.0.0.0" exposes unauthenticated noVNC VDI
 ```
-To set up all default values non-interactively without prompts:
+
+Edit `~/.config/agy-box/config.env` directly, or override per command using real `agy-box-manager` flags (run `agy-box-manager --help` to see all options):
 ```bash
-agy-box-manager wizard --defaults
+# Create a box (defaults to --mode sandbox, loopback VDI 127.0.0.1, SSH agent forwarding off)
+agy-box-manager install [-m sandbox|workstation] [-i <img>] [-n <name>] [--expose-vdi] [--forward-ssh-agent] [-y]
+
+# Start or manage the browser noVNC VDI desktop
+agy-box-manager desktop [box|stable|dev] [-p <port>] [-b <addr>] [--expose-vdi] [-r <WxH>] [-d|--stop|--status]
+
+# Daily fleet operations
+agy-box-manager status
+agy-box-manager enter [box|stable|dev]
+agy-box-manager doctor [box]
+agy-box-manager update [box|stable|dev] [--all|--check]
+agy-box-manager logs [box] [-n N] [-f]
+agy-box-manager clean [box|--all] [--purge|--keep] [-y]
 ```
-Your choices are saved to `~/.config/agy-box/config.env`.
+See [settings-reference.md](settings-reference.md) for the complete configuration schema.
 
 ---
 
@@ -118,14 +156,16 @@ Your choices are saved to `~/.config/agy-box/config.env`.
 > [!IMPORTANT]
 > If you work in sensitive, multi-tenant, or air-gapped environments, you may wish to prevent the container from accessing your host GNOME Keyring / KWallet, SSH keys, or cloud credentials.
 
-Set `AGY_KEYRING_MODE="isolated"` and `AGY_PROFILE_SEEDING="false"` in `~/.config/agy-box/config.env`:
+This is already the **default for `--mode sandbox`**. To enforce the same isolation for `--mode workstation` as well, set these values in `~/.config/agy-box/config.env`:
 ```bash
 AGY_KEYRING_MODE="isolated"
 AGY_PROFILE_SEEDING="false"
+AGY_FORWARD_SSH_AGENT="false"
 ```
-Or select **"isolated"** and **"false"** during `agy-box-manager wizard`.
+When omitted from `config.env`, `AGY_KEYRING_MODE` defaults to `"isolated"` for `sandbox` mode and `"host"` for `workstation` mode, while `AGY_PROFILE_SEEDING` and `AGY_FORWARD_SSH_AGENT` both default to `"false"`.
+
 When isolated mode is active:
-* The container's D-Bus connection to the host session bus is severed (`--unsetenv=DBUS_SESSION_BUS_ADDRESS`).
-* Python Keyring stores encrypted credentials inside a container-isolated file keyring (`keyrings.alt.file.EncryptedKeyring`).
-* Your host `~/.ssh`, `~/.config/gcloud`, and `~/.gitconfig` are not mounted into the container.
+* The host D-Bus session bus is not forwarded (unmounted in sandbox mode; `--unsetenv=DBUS_SESSION_BUS_ADDRESS` in isolated workstation mode). `agy-vdi` starts a container-local session `dbus-daemon` when needed.
+* Browser and Electron wrappers (`antigravity`, `code`, Chrome/Chromium) fall back to `--password-store=basic` inside the box's isolated home, avoiding host SecretService prompts with no external keyring dependency required.
+* Your host `~/.ssh`, `~/.config/gcloud`, and `~/.gitconfig` are not mounted into the container, and `SSH_AUTH_SOCK` is never forwarded (even if `AGY_FORWARD_SSH_AGENT="true"` or `--forward-ssh-agent` is set, it is ignored with a warning unless `AGY_PROFILE_SEEDING="true"` in workstation mode).
 
