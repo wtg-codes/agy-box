@@ -72,8 +72,8 @@ When used as a devcontainer:
 2. **Port Forwarding:** The provider forwards the standard communication ports (e.g., `6080` for noVNC, `8080` for the Antigravity API, and `9222` for the Chrome DevTools Protocol), exposing them securely over HTTPS via OAuth proxy loops.
 3. **Toolchain:** The image provides the system-level toolchain (Chrome, CNCF tools, VDI stack) plus the pre-baked Antigravity toolchain; per-user updates go into `~/.local` with `agy-install-toolchain`.
 
-### C. Jules VM Execution Parity
-When executed by the autonomous agent orchestration runtime (Jules):
+### C. Headless Agent Execution Parity
+When executed by a headless autonomous agent or CI runtime:
 1. The orchestrator spins up the image inside a sandboxed VM.
 2. It bypasses GUI/Desktop services entirely, running task executors and bash verification gates directly inside the container.
 3. Using the exact same image ensures that any test assertions executed in CI or on the agent's VM are consistent with the developer's local environment.
@@ -89,7 +89,7 @@ The image is built on a multi-arch Ubuntu base with a batteries-included develop
 | Base | `quay.io/toolbx/ubuntu-toolbox:24.04` (pinned by digest) | Ubuntu 24.04 LTS toolbox userland (native `linux/amd64` and `linux/arm64`). |
 | System deps | `scripts/install-agent-deps.sh` | git, curl, jq, Python 3, Node.js 22 LTS (NodeSource), `libsecret-1-0` + Python keyring, `tini`, `gosu`, Gum, Google Chrome (amd64) / Chromium (arm64 via xtradeb), Xvfb, x11vnc, IceWM, PCManFM, noVNC, websockify, xterm. |
 | CNCF tools | `scripts/install-tools.sh` | `kubectl`, `helm`, `k9s` (pinned versions, checksum-verified for both amd64 and arm64). |
-| Pre-baked toolchain (Option A) | `scripts/install-agent-toolchain.sh --system` | Google Antigravity (Agent UI), Antigravity CLI (`agy`), Gemini CLI in `/usr/local/bin` and `/opt`; Antigravity SDK and Google ADK in `/opt/agy-python` (installed with a pinned `uv` 0.13.7); plus VS Code/Zed Antigravity extensions. |
+| Pre-baked toolchain (Option A) | `scripts/install-agent-toolchain.sh --system` | Google Antigravity (Agent UI) and Antigravity CLI (`agy`) in `/usr/local/bin` and `/opt`; Antigravity SDK and Google ADK in `/opt/agy-python` (installed with a pinned `uv` 0.13.7); plus VS Code/Zed Antigravity extensions. |
 | rootfs overlay | `rootfs/` | `agy-setup-helper`, `agy-vdi`, `entrypoint.sh`, profile hook, IceWM config, desktop icons, wallpaper. |
 | Runtime toolchain utility | `scripts/install-agent-toolchain.sh` | Shipped to `/usr/local/bin/agy-install-toolchain` for runtime per-user customizations. |
 

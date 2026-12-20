@@ -24,7 +24,7 @@ fi
 
 LOCAL_DBUS_PID=""
 
-# The Antigravity toolchain (antigravity, agy, gemini, adk) is
+# The Antigravity toolchain (antigravity, agy, adk) is
 # installed per user into ~/.local/bin by agy-install-toolchain. agy-vdi is
 # started via `distrobox enter -- agy-vdi` (non-login shell, host PATH), so add
 # it here; IceWM, its menu/toolbar, desktop icons and xterms inherit this PATH.

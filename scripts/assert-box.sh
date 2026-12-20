@@ -46,7 +46,6 @@ assert_cmd "k9s" "k9s" "k9s version" || errors=$((errors+1))
 # Assert AI Agent Tools
 assert_cmd "Toolchain installer (agy-install-toolchain)" "agy-install-toolchain" "test -f /usr/local/bin/agy-install-toolchain && test -x /usr/local/bin/agy-install-toolchain" || errors=$((errors+1))
 assert_cmd "Container health doctor (agy-doctor)" "agy-doctor" "test -x /usr/local/bin/agy-doctor && agy-doctor --version | grep -q '0.8.0'" || errors=$((errors+1))
-assert_cmd "Gemini CLI" "gemini" "gemini --help" || errors=$((errors+1))
 assert_cmd "Google ADK" "adk" "adk --help" || errors=$((errors+1))
 assert_cmd "Antigravity CLI (agy)" "agy" "agy --version" || errors=$((errors+1))
 assert_cmd "Antigravity SDK (Agent + LocalAgentConfig, offline)" "python3" "python3 -c \"from google.antigravity import Agent, LocalAgentConfig; LocalAgentConfig(api_key='ci-offline-check')\"" || errors=$((errors+1))

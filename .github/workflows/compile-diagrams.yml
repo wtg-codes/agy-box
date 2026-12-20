@@ -54,7 +54,7 @@ jobs:
           done
 
       - name: Commit and push changes
-        uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6  # v7
+        uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6  # v7.3.1
         with:
           # CI/CD ignores docs-only pushes, so no skip directive is needed (and
           # one would leak into squash-merge messages).
