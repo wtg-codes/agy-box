@@ -840,7 +840,9 @@ run_logged_quiet_stdout() {
     if [ ${#LOG_TARGETS[@]} -gt 0 ]; then
       "$@" 2>"$err_file" | tee -a "${LOG_TARGETS[@]}" >/dev/null
       rc=${PIPESTATUS[0]}
-      [ -s "$err_file" ] && tee -a "${LOG_TARGETS[@]}" < "$err_file" >/dev/null 2>&1 || true
+      if [ -s "$err_file" ]; then
+        tee -a "${LOG_TARGETS[@]}" < "$err_file" >/dev/null 2>&1 || true
+      fi
     else
       "$@" >/dev/null 2>"$err_file"
       rc=$?
