@@ -284,10 +284,25 @@ for chrome_profile in \
     _cleanup_stale_chrome_locks "$chrome_profile"
 done
 
+# Kill only processes matching an anchored VDI executable cmdline, excluding
+# this script, its parent, and shell/wrapper processes (safe under --pid=host).
+_vdi_kill_matching() {
+    local sig="${1:-TERM}" pattern="$2" pid comm
+    command -v pgrep >/dev/null 2>&1 || return 0
+    while IFS= read -r pid; do
+        [[ -z "$pid" || "$pid" = "$$" || "$pid" = "$PPID" ]] && continue
+        comm=$(cat "/proc/${pid}/comm" 2>/dev/null || true)
+        case "$comm" in
+            sh|bash|dash|zsh|ash|ksh|fish|env|sudo|script) continue ;;
+        esac
+        kill "-${sig}" "$pid" 2>/dev/null || true
+    done < <(pgrep -f -- "$pattern" 2>/dev/null || true)
+}
+
 # Clean up any stale VDI processes or lock files on our target ports/display
-pkill -f "Xvfb :${DISPLAY_PORT}" 2>/dev/null || true
-pkill -f "x11vnc.*${VNC_PORT}" 2>/dev/null || true
-pkill -f "websockify.*${WEB_PORT}" 2>/dev/null || true
+_vdi_kill_matching TERM "^(/usr/bin/)?Xvfb :${DISPLAY_PORT}( |$)"
+_vdi_kill_matching TERM "^(/usr/bin/)?x11vnc (.* )?-rfbport ${VNC_PORT}( |$)"
+_vdi_kill_matching TERM "^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ ([^ ]*:)?${WEB_PORT}( |$)"
 rm -f "/tmp/.X${DISPLAY_PORT}-lock" "/tmp/.X11-unix/X${DISPLAY_PORT}" 2>/dev/null || true
 
 # Ensure PCManFM (libfm) executes .desktop icons directly without "Execute File" modal prompt

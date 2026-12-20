@@ -827,6 +827,47 @@ run_step() {
   return "$rc"
 }
 
+run_logged_quiet_stdout() {
+  local start_s=$SECONDS rc=0 cmd_str="$*" err_file
+  local LOG_TARGETS=()
+  collect_log_targets
+  log_write "[$(log_ts)] [CMD] $cmd_str"
+  err_file=$(mktemp "${TMPDIR:-/tmp}/agy-err.XXXXXX" 2>/dev/null || echo "")
+  local had_e=false
+  [[ "$-" == *e* ]] && had_e=true
+  set +e
+  if [ -n "$err_file" ]; then
+    if [ ${#LOG_TARGETS[@]} -gt 0 ]; then
+      "$@" 2>"$err_file" | tee -a "${LOG_TARGETS[@]}" >/dev/null
+      rc=${PIPESTATUS[0]}
+      [ -s "$err_file" ] && tee -a "${LOG_TARGETS[@]}" < "$err_file" >/dev/null 2>&1 || true
+    else
+      "$@" >/dev/null 2>"$err_file"
+      rc=$?
+    fi
+    if [ "$rc" -ne 0 ] && [ -s "$err_file" ]; then
+      cat "$err_file" >&2
+    fi
+    rm -f "$err_file"
+  else
+    "$@" >/dev/null
+    rc=$?
+  fi
+  $had_e && set -e
+  log_write "[$(log_ts)] [EXIT rc=$rc elapsed=$((SECONDS - start_s))s] $cmd_str"
+  [ "$rc" -ne 0 ] && print_diag_log_hint
+  return "$rc"
+}
+
+_shell_quote_cmd() {
+  local out="" arg escaped
+  for arg in "$@"; do
+    escaped=${arg//\'/\'\\\'\'}
+    out+="'${escaped}' "
+  done
+  printf '%s' "${out% }"
+}
+
 run_step_live() {
   local title=$1
   shift
@@ -843,8 +884,27 @@ run_step_live() {
     local had_e=false
     [[ "$-" == *e* ]] && had_e=true
     set +e
-    "$@" 2>&1 | tee -a "${LOG_TARGETS[@]}"
-    rc=${PIPESTATUS[0]}
+    if [ -t 1 ] && [ "${AGY_NONINTERACTIVE:-0}" != "1" ] && \
+       [ "$(type -t "$1" 2>/dev/null || true)" = "file" ] && \
+       command -v script >/dev/null 2>&1; then
+      local pty_log pty_cmd
+      pty_log=$(mktemp "${TMPDIR:-/tmp}/agy-pty.XXXXXX" 2>/dev/null || echo "")
+      if [ -n "$pty_log" ]; then
+        pty_cmd=$(_shell_quote_cmd "$@")
+        script -qefc "$pty_cmd" "$pty_log"
+        rc=$?
+        if [ -s "$pty_log" ]; then
+          LC_ALL=C sed -E $'s/\x1b\\[[0-9;?]*[ -/]*[@-~]//g; s/\x1b\\][^\x07]*(\x07|\x1b\\\\)//g; s/\r+$//; s/.*\r//; s/\x08//g' "$pty_log" | tee -a "${LOG_TARGETS[@]}" >/dev/null 2>&1 || true
+        fi
+        rm -f "$pty_log"
+      else
+        "$@" 2>&1 | tee -a "${LOG_TARGETS[@]}"
+        rc=${PIPESTATUS[0]}
+      fi
+    else
+      "$@" 2>&1 | tee -a "${LOG_TARGETS[@]}"
+      rc=${PIPESTATUS[0]}
+    fi
     $had_e && set -e
   else
     "$@" || rc=$?
@@ -1027,12 +1087,22 @@ post_install_ready() {
   cmd_status
   local desktop_cmd="agy-box-manager desktop $target"
   [ "$vdi_port" != "6080" ] && desktop_cmd="agy-box-manager desktop $target -p $vdi_port"
-  local msg="🚀 Environment '$target' [$channel · $mode] is running and ready!\n\nNext Steps:\n  • Enter Shell:  agy-box-manager enter $target\n  • Desktop VDI:  $desktop_cmd\n  • View Logs:    agy-box-manager logs $target\n  • View Status:  agy-box-manager status\n  • Clean Up:     agy-box-manager clean $target"
+  local ready_lines=(
+    "🚀 Environment '$target' [$channel · $mode] is running and ready!"
+    ""
+    "Next Steps:"
+    "  • Enter Shell:  agy-box-manager enter $target"
+    "  • Desktop VDI:  $desktop_cmd"
+    "  • View Logs:    agy-box-manager logs $target"
+    "  • View Status:  agy-box-manager status"
+    "  • Clean Up:     agy-box-manager clean $target"
+  )
   echo ""
   if command -v gum >/dev/null 2>&1; then
-    gum style --border rounded --padding "0 2" --border-foreground 46 "$msg"
+    gum style --border rounded --padding "0 2" --border-foreground 46 "${ready_lines[@]}"
   else
-    echo -e "${GREEN}${msg}${NC}\n"
+    printf "${GREEN}%s${NC}\n" "${ready_lines[@]}"
+    echo ""
   fi
   if [ "$enter" = "true" ]; then
     cmd_enter "$target"
@@ -1310,8 +1380,6 @@ cmd_install_official() {
     fi
   fi
 
-  write_box_meta "$isolated_home" "$target_name" "$channel" "$branch" "$mode" "$target_image"
-
   local cpu_limit="" memory_limit=""
   load_resource_limits
 
@@ -1331,6 +1399,8 @@ cmd_install_official() {
   if ! is_loopback_bind "$vdi_bind"; then
     ui_warn "⚠️  Exposing unauthenticated noVNC VDI on ${publish_bind}:${vdi_port}! Ensure you are on a trusted network or use an SSH tunnel."
   fi
+
+  write_box_meta "$isolated_home" "$target_name" "$channel" "$branch" "$mode" "$target_image"
 
   if [ "$mode" = "sandbox" ]; then
     if [[ "$target_image" == localhost/* ]] && "$runtime" image inspect "$target_image" >/dev/null 2>&1; then
@@ -1565,14 +1635,42 @@ cmd_build_dev() {
 }
 
 # --- VDI Desktop Management ---
+_vdi_cleanup_sh() {
+  local mode="${1:-stop}"
+  # shellcheck disable=SC2016
+  local common='
+vdi_pat="^((/usr/bin/|/bin/)?bash )?/usr/local/bin/agy-vdi( |$)"
+proc_pat="^(/usr/bin/)?Xvfb :|^(/usr/bin/)?x11vnc |^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ |^(/usr/bin/)?icewm-session( |$)"
+kill_pat() {
+  sig="$1"; pat="$2"; skip_shells="$3"
+  command -v pgrep >/dev/null 2>&1 || return 0
+  for pid in $(pgrep -f -- "$pat" 2>/dev/null || true); do
+    [ "$pid" = "$$" ] || [ "$pid" = "$PPID" ] && continue
+    if [ "$skip_shells" = "1" ]; then
+      comm=$(cat "/proc/$pid/comm" 2>/dev/null || true)
+      case "$comm" in sh|bash|dash|zsh|ash|ksh|fish|env|sudo|script) continue ;; esac
+    fi
+    kill "-$sig" "$pid" 2>/dev/null || true
+  done
+}
+'
+  if [ "$mode" = "kill" ]; then
+    # shellcheck disable=SC2016
+    printf '%s\nkill_pat KILL "$vdi_pat" 0\nkill_pat KILL "$proc_pat" 1\nrm -f /tmp/.X*-lock /tmp/.X11-unix/X*\n' "$common"
+  else
+    # shellcheck disable=SC2016
+    printf '%s\nkill_pat TERM "$vdi_pat" 0\nkill_pat TERM "$proc_pat" 1\nsleep 0.5\nkill_pat KILL "$proc_pat" 1\nrm -f /tmp/.X*-lock /tmp/.X11-unix/X*\n' "$common"
+  fi
+}
+
 is_vdi_running() {
   local name=$1
   local runtime
   runtime=$(get_runtime 2>/dev/null || echo "podman")
   "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF "$name" || return 1
-  "$runtime" exec --user 0 "$name" pgrep -f '[X]vfb' >/dev/null 2>&1 || return 1
-  "$runtime" exec --user 0 "$name" pgrep -f '[x]11vnc' >/dev/null 2>&1 || return 1
-  "$runtime" exec --user 0 "$name" pgrep -f '[w]ebsockify.*novnc' >/dev/null 2>&1
+  "$runtime" exec --user 0 "$name" pgrep -f '^(/usr/bin/)?Xvfb :' >/dev/null 2>&1 || return 1
+  "$runtime" exec --user 0 "$name" pgrep -f '^(/usr/bin/)?x11vnc ' >/dev/null 2>&1 || return 1
+  "$runtime" exec --user 0 "$name" pgrep -f '^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ ' >/dev/null 2>&1
 }
 
 vdi_ws_ready() {
@@ -1587,7 +1685,7 @@ stop_vdi_session() {
   local runtime
   runtime=$(get_runtime 2>/dev/null || echo "podman")
   set_box_log_context "$name"
-  run_logged_silent "$runtime" exec --user 0 "$name" sh -c 'pkill -TERM -f "[a]gy-vdi|[w]ebsockify|[x]11vnc|[i]cewm-session|[X]vfb" 2>/dev/null || true; sleep 0.5; pkill -KILL -f "[w]ebsockify|[x]11vnc|[X]vfb" 2>/dev/null || true; rm -f /tmp/.X*-lock /tmp/.X11-unix/X*' || true
+  run_logged_silent "$runtime" exec --user 0 "$name" sh -c "$(_vdi_cleanup_sh stop)" || true
   if ! is_vdi_running "$name"; then
     ui_ok "✓ VDI session for '$name' stopped cleanly."
   else
@@ -1768,7 +1866,7 @@ cmd_desktop() {
   if [ "$already_active" = "true" ]; then
     ui_ok "VDI session for '$target_name' is already active on port $vdi_port."
   else
-    run_logged_silent "$runtime" exec --user 0 "$target_name" sh -c 'pkill -KILL -f "[a]gy-vdi|[w]ebsockify|[x]11vnc|[X]vfb" 2>/dev/null || true; rm -f /tmp/.X*-lock /tmp/.X11-unix/X*' || true
+    run_logged_silent "$runtime" exec --user 0 "$target_name" sh -c "$(_vdi_cleanup_sh kill)" || true
 
     local clean_vdi_args=()
     for ((i=0; i<${#vdi_args[@]}; i++)); do
@@ -1821,7 +1919,7 @@ cmd_desktop() {
       fi
 
       echo -e "Starting VDI Virtual Desktop inside ${CYAN}$target_name${NC} (Workstation)..."
-      run_logged "$runtime" exec -d --user "$(id -u):$(id -g)" "${env_flags[@]}" -w "$isolated_home" "$target_name" sh -c "$vdi_launch_cmd" _ -p "$vdi_port" "${clean_vdi_args[@]}" --bind "$ws_bind"
+      run_logged_quiet_stdout "$runtime" exec -d --user "$(id -u):$(id -g)" "${env_flags[@]}" -w "$isolated_home" "$target_name" sh -c "$vdi_launch_cmd" _ -p "$vdi_port" "${clean_vdi_args[@]}" --bind "$ws_bind"
     else
       local sb_bind="${custom_bind:-0.0.0.0}"
       if [ "$expose_vdi" = "true" ]; then
@@ -1838,7 +1936,7 @@ cmd_desktop() {
         run_step "Starting container '$target_name'..." "$runtime" start "$target_name"
       fi
       echo -e "Starting VDI Virtual Desktop inside ${CYAN}$target_name${NC} (Sandbox)..."
-      run_logged "$runtime" exec -d -e HOME=/home/agyuser -u agyuser -w /home/agyuser "$target_name" sh -c "$vdi_launch_cmd" _ -p 6080 "${clean_vdi_args[@]}" --bind "$sb_bind"
+      run_logged_quiet_stdout "$runtime" exec -d -e HOME=/home/agyuser -u agyuser -w /home/agyuser "$target_name" sh -c "$vdi_launch_cmd" _ -p 6080 "${clean_vdi_args[@]}" --bind "$sb_bind"
     fi
 
     local vdi_ready=false
@@ -2321,8 +2419,8 @@ cmd_status() {
 
   if [ ${#all_boxes[@]} -gt 0 ]; then
     echo -e "\n${CYAN}Managed Environments:${NC}"
-    printf "  %-26s %-8s %-12s %-10s %-10s %s\n" "NAME" "CHANNEL" "MODE" "STATUS" "VDI PORT" "HOME PATH"
-    printf "  %-26s %-8s %-12s %-10s %-10s %s\n" "----" "-------" "----" "------" "--------" "---------"
+    printf "  %-20s %-7s %-11s %-7s %-6s %s\n" "NAME" "CHANNEL" "MODE" "STATUS" "PORT" "HOME PATH"
+    printf "  %-20s %-7s %-11s %-7s %-6s %s\n" "----" "-------" "----" "------" "----" "---------"
 
     for b in "${all_boxes[@]}"; do
       local ch md status="stopped" vdi_port h
@@ -2331,7 +2429,14 @@ cmd_status() {
       is_container_running "$b" "$runtime" && status="running"
       vdi_port=$((6080 + $(calculate_box_port_offset "$b")))
       h=$(get_box_home "$b")
-      printf "  %-26s %-8s %-12s %-10s %-10s %s\n" "$b" "$ch" "$md" "$status" "$vdi_port" "$h"
+      if [ -n "${HOME:-}" ]; then
+        if [ "$h" = "$HOME" ]; then
+          h="~"
+        elif [[ "$h" == "$HOME/"* ]]; then
+          h="~${h#"$HOME"}"
+        fi
+      fi
+      printf "  %-20s %-7s %-11s %-7s %-6s %s\n" "$b" "$ch" "$md" "$status" "$vdi_port" "$h"
     done
   else
     if command -v gum >/dev/null 2>&1; then
@@ -2357,13 +2462,16 @@ cmd_status() {
 
   if [ ${#orphaned_homes[@]} -gt 0 ]; then
     echo -e "\n${YELLOW}Preserved Data Directories (No Active Container):${NC}"
-    printf "  %-26s %-10s %s\n" "BOX NAME" "SIZE" "PATH"
-    printf "  %-26s %-10s %s\n" "--------" "----" "----"
+    printf "  %-20s %-7s %s\n" "BOX NAME" "SIZE" "PATH"
+    printf "  %-20s %-7s %s\n" "--------" "----" "----"
     for ob in "${orphaned_homes[@]}"; do
       local d="$homes_dir/$ob"
-      local sz
+      local sz d_disp="$d"
       sz=$(du -sh "$d" 2>/dev/null | cut -f1 || echo "N/A")
-      printf "  %-26s %-10s %s\n" "$ob" "$sz" "$d"
+      if [ -n "${HOME:-}" ] && [[ "$d_disp" == "$HOME/"* ]]; then
+        d_disp="~${d_disp#"$HOME"}"
+      fi
+      printf "  %-20s %-7s %s\n" "$ob" "$sz" "$d_disp"
     done
     echo -e "\n${DIM}Tip: Run 'agy-box-manager clean <name> --purge' to remove preserved data.${NC}"
   fi
