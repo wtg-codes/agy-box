@@ -134,16 +134,42 @@ sandbox_flags=(
     -v "$REPO_DIR:/mnt/repo:ro"
 )
 if [[ "$RUNTIME" = "podman" ]]; then
+    expected_uid="9000"
     if [[ "$(id -u)" -ne 0 ]]; then
         podman unshare chown -R 9000:9000 "$SANDBOX_HOME" 2>/dev/null || true
     fi
     sandbox_flags+=(--security-opt label=disable)
 else
-    sandbox_flags+=(-e "PUID=$(id -u)" -e "PGID=$(id -g)")
+    expected_uid="$(id -u)"
+    sandbox_flags+=(-e "PUID=${expected_uid}" -e "PGID=$(id -g)")
 fi
 
 "${RUNTIME}" run "${sandbox_flags[@]}" "$IMAGE_NAME" sleep infinity
-sleep 3
+
+log_info "Waiting for sandbox entrypoint to finish agyuser UID/GID setup (expected uid=${expected_uid})..."
+sandbox_ready=false
+for _ in {1..60}; do
+    if [[ "$("${RUNTIME}" inspect -f '{{.State.Running}}' "$CONTAINER_NAME" 2>/dev/null || echo false)" != "true" ]]; then
+        log_error "Sandbox container '$CONTAINER_NAME' stopped before becoming ready:"
+        "${RUNTIME}" logs "$CONTAINER_NAME" >&2 || true
+        exit 1
+    fi
+    # shellcheck disable=SC2016
+    if "${RUNTIME}" exec -u agyuser "$CONTAINER_NAME" sh -c '
+        [ "$(id -u)" = "$1" ] &&
+        grep -q "\[CMD\] exec " /home/agyuser/.local/state/agy-box/entrypoint.log 2>/dev/null &&
+        test -w /home/agyuser/.local/state/agy-box/entrypoint.log
+    ' _ "$expected_uid" >/dev/null 2>&1; then
+        sandbox_ready=true
+        break
+    fi
+    sleep 1
+done
+if [[ "$sandbox_ready" != "true" ]]; then
+    log_error "Sandbox container '$CONTAINER_NAME' did not finish entrypoint setup within 60s:"
+    "${RUNTIME}" logs "$CONTAINER_NAME" >&2 || true
+    exit 1
+fi
 
 log_info "Running assertions & agy-doctor inside Sandbox container as agyuser..."
 "${RUNTIME}" exec -u agyuser -w /home/agyuser "$CONTAINER_NAME" /mnt/repo/scripts/assert-box.sh
