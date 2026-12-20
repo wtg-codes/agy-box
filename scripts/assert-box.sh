@@ -65,6 +65,7 @@ assert_cmd "Deduplicated Desktop Launchers & Icons" "sh" "test -f /etc/skel/Desk
 assert_cmd "D-Bus session tools & wrapper --password-store=basic" "dbus-daemon" "command -v dbus-send >/dev/null && grep -q -- '--password-store=basic' /usr/local/bin/antigravity && grep -q -- '--password-store=basic' /usr/bin/code && grep -q -- '--password-store=basic' /usr/bin/google-chrome-stable" || errors=$((errors+1))
 
 assert_cmd "No bundled Open WebUI" "sh" "! test -e /opt/open-webui-venv && ! command -v open-webui >/dev/null 2>&1" || errors=$((errors+1))
+assert_cmd "Hardened /etc/skel permissions (no group/world-writable paths)" "find" "test -z \"\$(find /etc/skel -perm /022 -print -quit)\" && test -z \"\$(find /etc/skel/Desktop -maxdepth 1 -name '*.desktop' ! -perm -111 -print -quit)\"" || errors=$((errors+1))
 
 if [ "$errors" -gt 0 ]; then
     echo -e "${RED}✗ $errors test assertions failed inside the container.${NC}"

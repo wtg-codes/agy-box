@@ -196,14 +196,22 @@ fi
 
 # 6. Install Zed Editor
 echo "Installing Zed Editor..."
+ZED_VERSION="v1.33.0"
 if [[ "$TARGETARCH" = "arm64" ]]; then
     ZED_ARCH="aarch64"
+    ZED_SHA256="c5070589df922cdad12f247d2da66229a79baf648961171fcf6bd4e5b463158f"
 else
     ZED_ARCH="x86_64"
+    ZED_SHA256="6faf1458d6b77315b9db8d1e5d2ce8d38bf0b0ed31b70d546abc040760da3eba"
 fi
-ZED_URL="https://github.com/zed-industries/zed/releases/latest/download/zed-linux-${ZED_ARCH}.tar.gz"
+ZED_URL="https://github.com/zed-industries/zed/releases/download/${ZED_VERSION}/zed-linux-${ZED_ARCH}.tar.gz"
+ZED_TARBALL="$(mktemp "${TMPDIR:-/tmp}/zed-linux-${ZED_ARCH}.XXXXXX.tar.gz")"
+trap 'rm -f "${ZED_TARBALL:-}"' EXIT
+curl -fsSL --http1.1 --retry 5 --retry-delay 2 --connect-timeout 5 "$ZED_URL" -o "$ZED_TARBALL"
+echo "${ZED_SHA256}  ${ZED_TARBALL}" | sha256sum -c -
 mkdir -p /usr/local/share/zed
-curl -fsSL --retry 5 --retry-delay 2 --connect-timeout 5 "$ZED_URL" | tar -xz -C /usr/local/share/zed --strip-components=1
+tar -xzf "$ZED_TARBALL" -C /usr/local/share/zed --strip-components=1
+rm -f "$ZED_TARBALL"
 ln -sf /usr/local/share/zed/bin/zed /usr/local/bin/zed
 chmod -R ugo+rX /usr/local/share/zed
 chmod +x /usr/local/bin/zed

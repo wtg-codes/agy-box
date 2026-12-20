@@ -142,6 +142,8 @@ case "$arch" in
         CLI_SHA512="746a2bd73f83b65d9b44f2fc55d0f0f511ff7f89702846213eeabd76d06bc9c98576b424c2babc7b947f15e518447b946ba02dca260b778363c55c07a7f7a277"
         HUB_ARCH="linux-x64"
         HUB_SHA256="30ccdea1fff0bf643b7f6e7aa493240d13ec1d866acf4f89c2a6cc3a2c33369c"
+        UV_TRIPLE="x86_64-unknown-linux-musl"
+        UV_SHA256="287491da03f2a785c70fa75b13e1f849918c2f2b5415fe84876b8214eeb792f9"
         ;;
     aarch64|arm64)
         CLI_ARCH="linux-arm"
@@ -149,6 +151,8 @@ case "$arch" in
         CLI_SHA512="eb3e025c125c1c60a1493a0c1d9cdf15e8372277d6d3b015e8d29e1bd095344eece5cbc2447f238148bd259d5f2daa0f75641adc0ac02b5fad57edc4ed842d59"
         HUB_ARCH="linux-arm"
         HUB_SHA256="0b3cdd17faac0e8ee1f80494787ac1ef78f5404bc216ccecf0e3fe95918b2dac"
+        UV_TRIPLE="aarch64-unknown-linux-musl"
+        UV_SHA256="2d3ec076a0c4c0e8250bb6418c44080828b544f1a3be0b6e46adf9fb6923de45"
         ;;
     *)
         die "unsupported architecture '${arch}': must be x86_64 or aarch64."
@@ -372,14 +376,12 @@ if [ "$MODE" = "system" ]; then
     export PIP_NO_COMPILE=1
     # Pinned, statically linked uv for the build architecture.
     UV_VERSION="0.13.7"
-    case "$arch" in
-        aarch64|arm64) uv_triple="aarch64-unknown-linux-musl" ;;
-        *) uv_triple="x86_64-unknown-linux-musl" ;;
-    esac
+    UV_URL="https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${UV_TRIPLE}.tar.gz"
+    UV_TARBALL="$WORK_DIR/uv-${UV_TRIPLE}.tar.gz"
+    download_verify "$UV_URL" sha256 "$UV_SHA256" "$UV_TARBALL"
     mkdir -p "$WORK_DIR/uv"
-    curl -fsSL --retry 5 --retry-delay 2 --connect-timeout 5 \
-        "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${uv_triple}.tar.gz" \
-        | tar -xz -C "$WORK_DIR/uv" --strip-components=1 "uv-${uv_triple}/uv"
+    run_tc_cmd tar -xzf "$UV_TARBALL" -C "$WORK_DIR/uv" --strip-components=1 "uv-${UV_TRIPLE}/uv"
+    rm -f "$UV_TARBALL"
     UV_BIN="$WORK_DIR/uv/uv"
 
     PY_VENV="/opt/agy-python"

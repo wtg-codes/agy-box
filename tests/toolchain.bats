@@ -171,6 +171,7 @@ UVEOF
   echo "$output"
   [ "$status" -eq 0 ]
 
+  grep -F 'https://github.com/astral-sh/uv/releases/download/0.13.7/uv-x86_64-unknown-linux-musl.tar.gz' "$TEST_LOG"
   [ -f "$TEST_DIR/etc/skel/.vscode/extensions.json" ]
   grep -F '{"recommendations": ["Google.google-antigravity"]}' "$TEST_DIR/etc/skel/.vscode/extensions.json"
   refute_grep -F 'code --install-extension' "$TEST_LOG"
@@ -219,6 +220,52 @@ UVEOF
   [[ "$output" == *"ERROR: step"* ]]
   [ ! -e "$HOME/.local/bin/agy" ]
   grep -F '[EXIT rc=1] sha256sum -c' "$HOME/.local/state/agy-box/toolchain.log"
+}
+
+@test "install-agent-toolchain.sh --system verifies uv SHA-256 per arch before extraction" {
+  mock_installer_env
+  create_mock "id" 'echo 0'
+  create_mock "uname" 'echo aarch64'
+  create_mock "sha256sum" '[ ! -t 0 ] && cat >> "$TEST_LOG.sha256" || true; exit 0'
+
+  sed -e "s|/etc/skel|$TEST_DIR/etc/skel|g" \
+      -e "s|/usr/local|$TEST_DIR/usr/local|g" \
+      -e "s|/usr/share|$TEST_DIR/usr/share|g" \
+      -e "s|/opt|$TEST_DIR/opt|g" \
+      ./scripts/install-agent-toolchain.sh > "$TEST_DIR/install-agent-toolchain.sh"
+  chmod +x "$TEST_DIR/install-agent-toolchain.sh"
+
+  TMPDIR="$TEST_DIR" run "$TEST_DIR/install-agent-toolchain.sh" --system
+  [ "$status" -eq 0 ]
+  grep -F 'https://github.com/astral-sh/uv/releases/download/0.13.7/uv-aarch64-unknown-linux-musl.tar.gz' "$TEST_LOG"
+  grep -F '2d3ec076a0c4c0e8250bb6418c44080828b544f1a3be0b6e46adf9fb6923de45  ' "$TEST_LOG.sha256"
+  grep -F 'uv-aarch64-unknown-linux-musl.tar.gz' "$TEST_LOG.sha256"
+  refute_grep -F 'tar -xz -C' "$TEST_LOG"
+
+  # Verify x86_64 uv SHA-256 before extraction.
+  : > "$TEST_LOG"
+  : > "$TEST_LOG.sha256"
+  create_mock "uname" 'echo x86_64'
+  TMPDIR="$TEST_DIR" run "$TEST_DIR/install-agent-toolchain.sh" --system
+  [ "$status" -eq 0 ]
+  grep -F 'https://github.com/astral-sh/uv/releases/download/0.13.7/uv-x86_64-unknown-linux-musl.tar.gz' "$TEST_LOG"
+  grep -F '287491da03f2a785c70fa75b13e1f849918c2f2b5415fe84876b8214eeb792f9  ' "$TEST_LOG.sha256"
+  grep -F 'uv-x86_64-unknown-linux-musl.tar.gz' "$TEST_LOG.sha256"
+
+  # Fail specifically when uv checksum verification fails; verify tar never extracts uv.
+  : > "$TEST_LOG"
+  create_mock "uname" 'echo x86_64'
+  create_mock "sha256sum" '
+    input="$(cat)"
+    if [[ "$input" == *"uv-"* ]]; then
+      exit 1
+    fi
+    exit 0'
+  TMPDIR="$TEST_DIR" run "$TEST_DIR/install-agent-toolchain.sh" --system
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ERROR: step"* ]]
+  grep -F 'https://github.com/astral-sh/uv/releases/download/0.13.7/uv-x86_64-unknown-linux-musl.tar.gz' "$TEST_LOG"
+  refute_grep -F 'uv-x86_64-unknown-linux-musl/uv' "$TEST_LOG"
 }
 
 @test "install-agent-toolchain.sh refuses to run as root without --system" {
