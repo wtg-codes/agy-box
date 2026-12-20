@@ -2134,20 +2134,12 @@ cmd_enter() {
     if [ ${#enter_args[@]} -eq 0 ] || [ -t 1 ]; then
       echo -e "Entering ${CYAN}$target_name${NC} (Workstation)..."
     fi
-    if [ "${AGY_KEYRING_MODE:-isolated}" = "isolated" ]; then
-      (
-        unset DBUS_SESSION_BUS_ADDRESS GNOME_KEYRING_CONTROL SSH_AUTH_SOCK
-        export AGY_KEYRING_MODE="isolated"
-        if [ ${#enter_args[@]} -gt 0 ]; then
-          run_logged_tty distrobox enter "$target_name" "${enter_args[@]}"
-        else
-          run_logged_tty distrobox enter "$target_name"
-        fi
-      )
-    elif [ ${#enter_args[@]} -gt 0 ]; then
-      run_logged_tty distrobox enter "$target_name" "${enter_args[@]}"
+    local enter_cmd=(distrobox enter "$target_name")
+    [ "${AGY_KEYRING_MODE:-isolated}" = "isolated" ] && enter_cmd=(env -u DBUS_SESSION_BUS_ADDRESS -u GNOME_KEYRING_CONTROL -u SSH_AUTH_SOCK AGY_KEYRING_MODE=isolated "${enter_cmd[@]}")
+    if [ ${#enter_args[@]} -gt 0 ]; then
+      run_logged_tty "${enter_cmd[@]}" "${enter_args[@]}"
     else
-      run_logged_tty distrobox enter "$target_name"
+      run_logged_tty "${enter_cmd[@]}"
     fi
   else
     _chown_home "$isolated_home" 9000:9000 "$runtime"
