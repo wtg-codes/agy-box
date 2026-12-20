@@ -207,7 +207,7 @@ agy-box-manager doctor stable    # Also runs non-blocking agy-doctor inside the 
 ```
 
 **Keyring Behavior**:
-- **Sandbox Mode & Isolated Workstation (`AGY_KEYRING_MODE="isolated"`)**: Uses a container-local session `dbus-daemon` and `--password-store=basic` with zero interactive password prompts and zero `EncryptedKeyring` hangs.
+- **Sandbox Mode & Isolated Workstation (`AGY_KEYRING_MODE="isolated"`)**: Uses a container-local session `dbus-daemon` and `--password-store=basic` with zero interactive password or keyring hangs.
 - **Host Workstation (`AGY_KEYRING_MODE="host"`)**: Forwards your host desktop's D-Bus SecretService (`org.freedesktop.secrets`), with automatic timeout guards (`--reply-timeout=1500`) if the host keyring is locked.
 
 ### Structured Tool Logging (`logs`)
@@ -272,10 +272,10 @@ Set `AGY_CONTAINER_MANAGER="docker"` in `~/.config/agy-box/config.env` or export
 | Action | Bash Command | Just Command |
 | :--- | :--- | :--- |
 | **Interactive Menu** | `agy-box-manager` | `just agy` |
-| **Create Stable Box** | `agy-box-manager install [-m sandbox\|workstation] [-i <img>] [-n <name>] [-y]` | `just agy-install` |
+| **Create Stable Box** | `agy-box-manager install [-m sandbox\|workstation] [-i <img>] [-n <name>] [--expose-vdi] [--forward-ssh-agent] [-y]` | `just agy-install` |
 | **Build Box from Repo** | `agy-box-manager dev [-m sandbox\|workstation] [--channel stable\|dev]` | `just agy-box-dev` |
 | **Enter Box Shell** | `agy-box-manager enter [box\|stable\|dev] [-- cmd...]` | `just agy-enter` |
-| **VDI Web Desktop** | `agy-box-manager desktop [box\|stable\|dev] [-p port] [-r WxH] [-d\|--stop\|--status]` | `just agy-desktop` |
+| **VDI Web Desktop** | `agy-box-manager desktop [box\|stable\|dev] [-p port] [-b addr] [--expose-vdi] [-r WxH] [-d\|--stop\|--status]` | `just agy-desktop` |
 | **View Diagnostic Logs** | `agy-box-manager logs [box\|stable\|dev] [-n N] [-f] [--vdi\|--doctor\|--toolchain\|--manager]` | `just agy-logs` |
 | **Status & Storage** | `agy-box-manager status` | `just agy-status` |
 | **Health Diagnostics** | `agy-box-manager doctor [box]` (alias `check`) | `just agy-doctor` |
@@ -295,7 +295,7 @@ Set `AGY_CONTAINER_MANAGER="docker"` in `~/.config/agy-box/config.env` or export
 
 ## 9. Container Health Diagnostics (`agy-doctor`)
 
-Container shells open instantaneously with zero login-blocking setup wizards. Whenever you want to verify container internals, run `agy-doctor` inside the box (or `agy-box-manager doctor <box>` from the host):
+Container shells open instantaneously with zero login-blocking first-run prompts. Whenever you want to verify container internals, run `agy-doctor` inside the box (or `agy-box-manager doctor <box>` from the host):
 
 1. **Non-Blocking TTY-Detached Probes**: Runs every check inside `setsid -w` with `</dev/null` and strict `timeout -k 1` deadlines so hung tools or D-Bus calls can never freeze your terminal.
 2. **Keyring & SecretService Verification**: Probes Python keyring backend and D-Bus `org.freedesktop.secrets` (`--reply-timeout=1500` + 3s `SIGALRM`), detecting locked host keyrings or unconfigured backends in milliseconds without prompting for passwords.
@@ -318,19 +318,42 @@ docker run -d \
   --security-opt label=disable \
   ghcr.io/wtg-codes/agy-box:latest
 
-docker exec -d -u agyuser -w /home/agyuser agy-box-cloud agy-vdi
+docker exec -d -u agyuser -w /home/agyuser agy-box-cloud agy-vdi --bind 0.0.0.0
 ```
-Connect via SSH tunnel (`ssh -L 6080:127.0.0.1:6080 <vm>`) and open `http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale&path=websockify`.
+`--bind 0.0.0.0` is safe here because the container's port publish (`-p 127.0.0.1:6080:6080`) restricts host access to loopback only. Connect via SSH tunnel (`ssh -L 6080:127.0.0.1:6080 <vm>`) and open `http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale&path=websockify`.
+
+> [!WARNING]
+> Inside the container, noVNC listens without password authentication. Always publish port `6080` to `127.0.0.1` on the host and access remote VMs over an SSH tunnel or trusted private network.
 
 ### Cloud IDE Platforms (GitHub Codespaces, Coder, Gitpod)
 This repository includes [`.devcontainer/devcontainer.json`](../.devcontainer/devcontainer.json):
 ```json
 {
-  "name": "Antigravity Cloud Sandbox",
+  "name": "agy-box",
   "image": "ghcr.io/wtg-codes/agy-box:latest",
-  "forwardPorts": [6080, 9222]
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash"
+      },
+      "extensions": [
+        "timonwong.shellcheck",
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-azuretools.vscode-docker",
+        "oderwat.indent-rainbow"
+      ]
+    }
+  },
+  "features": {},
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+  "workspaceFolder": "/workspace"
 }
 ```
+`forwardPorts` is intentionally omitted by default because the container entrypoint runs `sleep infinity` (no desktop or CDP server starts automatically) and noVNC/CDP are unauthenticated. To use the Web VDI inside a devcontainer, start `agy-vdi` manually inside the container and forward port `6080` privately via your platform's authenticated proxy (or SSH tunnel).
+
+> [!WARNING]
+> Never make forwarded port `6080` (noVNC) public. noVNC has no password authentication; keep forwarding private to your authenticated Codespaces/Coder/Gitpod session or loopback (`127.0.0.1`).
 
 ---
 

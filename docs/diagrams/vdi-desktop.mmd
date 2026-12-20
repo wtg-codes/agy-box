@@ -1,18 +1,18 @@
 graph TD
     subgraph Browser ["Host Web Browser"]
-        noVNC["fa:fa-globe noVNC HTML5 Client <br> (http://localhost:6080/vnc.html)"]
+        noVNC["fa:fa-globe noVNC HTML5 Client <br> (http://127.0.0.1:6080/vnc.html)"]
     end
 
     subgraph Sandbox ["agy-box Container (Headless, started by agy-vdi)"]
-        Websockify["fa:fa-network-wired websockify <br> (0.0.0.0:6080)"]
+        Websockify["fa:fa-network-wired websockify <br> (127.0.0.1:6080 default; opt-in 0.0.0.0)"]
         X11VNC["fa:fa-desktop x11vnc <br> (Port 5900, 127.0.0.1)"]
         IceWM["fa:fa-window-restore IceWM Window Manager + PCManFM desktop <br> (DISPLAY=:99)"]
         Xvfb["fa:fa-tv Xvfb virtual display <br> (DISPLAY=:99)"]
         IDE["fa:fa-window-restore Google Antigravity (Agent UI) <br> (renders inside Xvfb)"]
-        Chrome["fa:fa-chrome Google Chrome <br> (renders inside Xvfb)"]
+        Chrome["fa:fa-chrome Chrome / Chromium <br> (renders inside Xvfb)"]
     end
 
-    noVNC <-->|"WebSocket Stream"| Websockify
+    noVNC <-->|"WebSocket Stream (loopback default)"| Websockify
     Websockify <-->|"RFB Loop"| X11VNC
     X11VNC -->|"Inspect frame buffer"| Xvfb
     IceWM -->|"Manage Windows"| Xvfb

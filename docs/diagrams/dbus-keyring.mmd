@@ -1,21 +1,22 @@
 graph LR
-    subgraph Sandbox ["agy-box Container"]
-        IDE["fa:fa-window-restore Google Antigravity (Agent UI)"]
-        Chrome["fa:fa-chrome Google Chrome"]
-        LibSecret["fa:fa-key libsecret-1.0 Client"]
+    subgraph Sandbox ["agy-box Container (Workstation Mode: AGY_KEYRING_MODE=host)"]
+        IDE["fa:fa-code VS Code ('code')"]
+        Chrome["fa:fa-chrome Chrome / Chromium"]
+        LibSecret["fa:fa-key libsecret-1-0 / python3-keyring"]
+        Fallback["fa:fa-file-shield --password-store=basic fallback<br>(default in Sandbox Mode or if no secret service)"]
     end
 
-    subgraph Bridge ["Socket Bind Forwarding"]
-        DBusSocket["fa:fa-link /run/user/1000/bus"]
+    subgraph Bridge ["Distrobox Socket Forwarding (Workstation Only)"]
+        DBusSocket["fa:fa-link $DBUS_SESSION_BUS_ADDRESS"]
     end
 
-    subgraph Host ["Host Session"]
+    subgraph Host ["Host Session (Optional Workstation Mode)"]
         HostDBus["fa:fa-circle-nodes D-Bus Session Daemon"]
-        Keyring["fa:fa-lock GNOME Keyring Daemon <br> (Secret Service API)"]
+        Keyring["fa:fa-lock GNOME Keyring / KWallet<br>(org.freedesktop.secrets)"]
     end
 
-    IDE -->|Request stored secret| LibSecret
-    Chrome -->|Request stored secret| LibSecret
+    IDE -->|Query Secret Service| LibSecret
+    Chrome -->|Query Secret Service| LibSecret
     LibSecret -->|D-Bus Messages| DBusSocket
     DBusSocket -->|Forward| HostDBus
     HostDBus -->|Method Call| Keyring
@@ -24,6 +25,8 @@ graph LR
     DBusSocket -->|D-Bus Reply| LibSecret
     LibSecret -->|Decrypted Token| IDE
     LibSecret -->|Decrypted Token| Chrome
+    IDE -.->|Isolated or D-Bus absent| Fallback
+    Chrome -.->|Isolated or D-Bus absent| Fallback
 
     %% Modern Theme Styling
     classDef host host;
@@ -32,4 +35,4 @@ graph LR
 
     class HostDBus,Keyring host;
     class DBusSocket bridge;
-    class IDE,Chrome,LibSecret sandbox;
+    class IDE,Chrome,LibSecret,Fallback sandbox;
