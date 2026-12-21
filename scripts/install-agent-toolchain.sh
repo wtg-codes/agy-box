@@ -315,10 +315,9 @@ EOF
 
 if [ "$MODE" = "user" ] && [ -z "${BATS_TEST_FILENAME:-}" ] && { [ -e /run/.containerenv ] || [ -e /run/.toolboxenv ]; }; then
     if [ -f /usr/local/bin/antigravity ] && ! grep -q -- '--password-store=basic' /usr/local/bin/antigravity 2>/dev/null; then
-        if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-            sudo cp -f "$BIN_DIR/antigravity" /usr/local/bin/antigravity 2>/dev/null || true
-            sudo chmod 0755 /usr/local/bin/antigravity 2>/dev/null || true
-        fi
+        echo "${PROG}: WARN: /usr/local/bin/antigravity is missing '--password-store=basic' (outdated image wrapper)." >&2
+        echo "${PROG}: WARN: Refusing to overwrite it via sudo; '$BIN_DIR/antigravity' will be used when '$BIN_DIR' precedes /usr/local/bin on PATH." >&2
+        tc_log "[WARN] Skipped sudo overwrite of outdated /usr/local/bin/antigravity"
     fi
 fi
 

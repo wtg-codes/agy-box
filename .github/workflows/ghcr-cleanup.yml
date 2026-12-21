@@ -35,7 +35,7 @@ name: GHCR cleanup (untagged images)
         type: boolean
         default: true
       older_than:
-        description: "Only delete images older than this (e.g. '1 day', '1 hour'). Must not be empty."
+        description: "Only delete images older than this (e.g. '1 day', '1 hour', '2 weeks'). Minimum 1 hour."
         type: string
         default: "1 day"
 
@@ -51,6 +51,7 @@ jobs:
   cleanup:
     name: Delete untagged image versions
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       packages: write
     steps:
@@ -75,8 +76,8 @@ jobs:
               echo "::notice::Scheduled run is a DRY RUN. Set repository variable GHCR_CLEANUP_ENABLED=true to enable deletion."
             fi
           fi
-          if [ -z "${older_than// /}" ]; then
-            echo "::error::older_than must not be empty (use e.g. '1 hour')"
+          if [[ ! "$older_than" =~ ^[1-9][0-9]*\ (hour|hours|day|days|week|weeks|month|months|year|years)$ ]]; then
+            echo "::error::Invalid older_than '${older_than}'. Use a positive integer >= 1 and unit of hour(s), day(s), week(s), month(s), or year(s) (minimum '1 hour')."
             exit 1
           fi
           {

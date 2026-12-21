@@ -64,12 +64,21 @@ EOF2
   create_mock "sha512sum" '[ ! -t 0 ] && cat >/dev/null || true; exit 0'
 
   create_mock "tar" '
+    dir="."
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "-C" ]; then
+        dir="$arg"
+      fi
+      prev="$arg"
+    done
     if [[ "$*" =~ k9s ]]; then
-      touch k9s
+      mkdir -p "$dir"
+      touch "$dir/k9s"
     fi
     if [[ "$*" =~ helm ]]; then
-      mkdir -p linux-amd64 linux-arm64
-      touch linux-amd64/helm linux-arm64/helm
+      mkdir -p "$dir/linux-amd64" "$dir/linux-arm64"
+      touch "$dir/linux-amd64/helm" "$dir/linux-arm64/helm"
     fi
     if [[ "$*" =~ cli_linux_x64 ]]; then
       mkdir -p /tmp
@@ -98,14 +107,33 @@ teardown() {
 }
 
 @test "install-tools.sh pins and installs correct versions of kubectl, k9s, and helm" {
-  run "$ORIG_PWD/scripts/install-tools.sh"
+  TMPDIR="$TEST_DIR" run "$ORIG_PWD/scripts/install-tools.sh"
   [ "$status" -eq 0 ]
 
-  grep -F 'curl -LO --http1.1 --connect-timeout 5 --retry 5 --retry-delay 2 https://dl.k8s.io/release/v1.36.1/bin/linux/amd64/kubectl' "$TEST_LOG"
+  grep -F -- "--proto =https --tlsv1.2" "$TEST_LOG"
+  grep -F 'https://dl.k8s.io/release/v1.36.1/bin/linux/amd64/kubectl' "$TEST_LOG"
+  grep -F 'https://github.com/derailed/k9s/releases/download/v0.50.18/k9s_Linux_amd64.tar.gz' "$TEST_LOG"
+  ! grep -F 'checksums.sha256' "$TEST_LOG" || return 1
+  grep -F '0b697ed4aa80997f7de4deeed6f1fba73df191b28bf691b1f28d2f45fa2a9e9b  ' "$TEST_LOG.sha256"
+  grep -F 'https://get.helm.sh/helm-v3.21.0-linux-amd64.tar.gz' "$TEST_LOG"
   grep -F 'sha256sum -c -' "$TEST_LOG"
-  grep -F 'curl -sSLO --http1.1 --connect-timeout 5 --retry 5 --retry-delay 2 https://github.com/derailed/k9s/releases/download/v0.50.18/k9s_Linux_amd64.tar.gz' "$TEST_LOG"
-  grep -F 'curl -sSLO --http1.1 --connect-timeout 5 --retry 5 --retry-delay 2 https://github.com/derailed/k9s/releases/download/v0.50.18/checksums.sha256' "$TEST_LOG"
-  grep -F 'curl -sSLO --http1.1 --connect-timeout 5 --retry 5 --retry-delay 2 https://get.helm.sh/helm-v3.21.0-linux-amd64.tar.gz' "$TEST_LOG"
+  grep -F 'tar --no-same-owner --no-same-permissions -xzf' "$TEST_LOG"
+}
+
+@test "install-tools.sh aborts before extracting k9s when sha256 verification fails" {
+  create_mock "sha256sum" '
+    input="$(cat)"
+    if [[ "$input" == *"k9s_Linux_"* ]]; then
+      exit 1
+    fi
+    exit 0
+  '
+
+  TMPDIR="$TEST_DIR" run "$ORIG_PWD/scripts/install-tools.sh"
+  [ "$status" -ne 0 ]
+  grep -F 'https://github.com/derailed/k9s/releases/download/v0.50.18/k9s_Linux_amd64.tar.gz' "$TEST_LOG"
+  ! grep -F 'tar --no-same-owner --no-same-permissions -xzf' "$TEST_LOG" || return 1
+  [ -z "$(find "$TEST_DIR" -maxdepth 1 -name 'agy-tools.*')" ]
 }
 
 @test "install-agent-deps.sh installs gum, chrome, vs code, and zed without python3-keyrings.alt" {
@@ -130,6 +158,8 @@ teardown() {
   [ "$status" -eq 0 ]
 
   grep -F 'dbus-x11' "$TEST_LOG"
+  grep -F 'xfce4-terminal' "$TEST_LOG"
+  grep -F 'fonts-dejavu-core' "$TEST_LOG"
   ! grep -F 'python3-keyrings.alt' "$TEST_LOG"
   grep -F 'quick_exec=1' "$TEST_DIR/etc/xdg/libfm/libfm.conf"
   grep -F -- '--password-store=basic' "$TEST_DIR/usr/bin/google-chrome-stable"
@@ -170,6 +200,8 @@ teardown() {
   [ "$status" -eq 0 ]
 
   grep -F 'dbus-x11' "$TEST_LOG"
+  grep -F 'xfce4-terminal' "$TEST_LOG"
+  grep -F 'fonts-dejavu-core' "$TEST_LOG"
   ! grep -F 'python3-keyrings.alt' "$TEST_LOG"
   grep -F 'quick_exec=1' "$TEST_DIR/etc/xdg/libfm/libfm.conf"
   grep -F -- '--password-store=basic' "$TEST_DIR/usr/bin/google-chrome-stable"
@@ -177,6 +209,8 @@ teardown() {
   grep -F -- '--password-store=basic' "$TEST_DIR/usr/bin/code"
   grep -F 'apt-get install -y --no-install-recommends gum=0.17.0' "$TEST_LOG"
   grep -E 'apt-get install -y --no-install-recommends chromium' "$TEST_LOG"
+  grep -F 'https://ppa.launchpadcontent.net/xtradeb/apps/ubuntu' "$TEST_DIR/etc/apt/sources.list.d/xtradeb.list"
+  ! grep -F 'http://ppa.launchpad.net' "$TEST_DIR/etc/apt/sources.list.d/xtradeb.list" || return 1
   grep -F 'apt-get install -y --no-install-recommends code' "$TEST_LOG"
   grep -F 'https://github.com/zed-industries/zed/releases/download/v1.33.0/zed-linux-aarch64.tar.gz' "$TEST_LOG"
   ! grep -F 'releases/latest' "$TEST_LOG" || return 1
@@ -212,12 +246,16 @@ teardown() {
 }
 
 @test "install-tools.sh on arm64 fetches and installs arm64 versions" {
-  run "$ORIG_PWD/scripts/install-tools.sh" arm64
+  TMPDIR="$TEST_DIR" run "$ORIG_PWD/scripts/install-tools.sh" arm64
   [ "$status" -eq 0 ]
 
-  grep -F 'curl -LO --http1.1 --connect-timeout 5 --retry 5 --retry-delay 2 https://dl.k8s.io/release/v1.36.1/bin/linux/arm64/kubectl' "$TEST_LOG"
-  grep -F 'curl -sSLO --http1.1 --connect-timeout 5 --retry 5 --retry-delay 2 https://github.com/derailed/k9s/releases/download/v0.50.18/k9s_Linux_arm64.tar.gz' "$TEST_LOG"
-  grep -F 'curl -sSLO --http1.1 --connect-timeout 5 --retry 5 --retry-delay 2 https://get.helm.sh/helm-v3.21.0-linux-arm64.tar.gz' "$TEST_LOG"
+  grep -F -- "--proto =https --tlsv1.2" "$TEST_LOG"
+  grep -F 'https://dl.k8s.io/release/v1.36.1/bin/linux/arm64/kubectl' "$TEST_LOG"
+  grep -F 'https://github.com/derailed/k9s/releases/download/v0.50.18/k9s_Linux_arm64.tar.gz' "$TEST_LOG"
+  ! grep -F 'checksums.sha256' "$TEST_LOG" || return 1
+  grep -F 'd3dcc051d6be26ee911c00f583412802ebe203a189e51bc079332cb410c83b38  ' "$TEST_LOG.sha256"
+  grep -F 'https://get.helm.sh/helm-v3.21.0-linux-arm64.tar.gz' "$TEST_LOG"
+  grep -F 'tar --no-same-owner --no-same-permissions -xzf' "$TEST_LOG"
 }
 
 @test "agy-doctor --help and --version work and agy-install-ide is removed" {

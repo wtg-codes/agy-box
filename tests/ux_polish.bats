@@ -270,3 +270,40 @@ sys.exit(proc.wait())
   [ "$status" -eq 7 ]
   [ ! -s "$script_log" ]
 }
+
+@test "#88: agy-vdi exports UTF-8 locale, TERM=xterm-256color, COLORTERM=truecolor, configures xfconfd, upgrades xterm launchers, and prefers xfce4-terminal over xterm" {
+  run grep -qF 'export GDK_BACKEND="x11"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'export XDG_SESSION_TYPE="x11"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'export QT_QPA_PLATFORM="xcb"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'export TERM="xterm-256color"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'export COLORTERM="truecolor"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'export LANG="C.UTF-8"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'export LC_ALL="C.UTF-8"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'export LC_CTYPE="C.UTF-8"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF '_dbus_has_xfconf' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF '_find_xfconfd' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'LOCAL_XFCONFD_PID' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'xfce4-terminal.xml' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF '^Exec=xterm([[:space:]]|$)' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF "xterm -u8 -fa 'DejaVu Sans Mono'" ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF "xfce4-terminal --disable-server --title='agy-box Terminal' --geometry=110x36+50+50" ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  local xfce_line xterm_line
+  xfce_line=$(grep -n 'command -v xfce4-terminal' ./rootfs/usr/local/bin/agy-vdi | cut -d: -f1)
+  xterm_line=$(grep -n 'command -v xterm' ./rootfs/usr/local/bin/agy-vdi | cut -d: -f1)
+  [ -n "$xfce_line" ] && [ -n "$xterm_line" ] && [ "$xfce_line" -lt "$xterm_line" ]
+}

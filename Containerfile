@@ -1,6 +1,10 @@
 FROM quay.io/toolbx/ubuntu-toolbox:24.04@sha256:9639e52d7df33ba2e1eed97d2469e9b5af47266ff3f5b0cf9fc6319899e4a76e
 
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 LABEL org.opencontainers.image.description="Antigravity Dev Box (agy-box) — hardened rootless container workspace with AI agent toolchain and browser VDI"
+LABEL org.opencontainers.image.licenses="MIT"
+ENV LANG=C.UTF-8
 
 ARG TARGETARCH
 
@@ -34,12 +38,10 @@ RUN chmod +x /usr/local/bin/entrypoint.sh \
              /etc/skel/Desktop/*.desktop && \
     chmod -R u+rwX,go+rX,go-w /etc/skel
 
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-
-# Pre-create unprivileged sandbox user (agyuser) with passwordless sudo and default password
+# Pre-create unprivileged sandbox user (agyuser) with passwordless sudo and locked password
 RUN groupadd -o -g 9000 agygroup && \
     useradd -o -u 9000 -g 9000 -G sudo -d /home/agyuser -m -s /bin/bash agyuser && \
-    printf 'agyuser:agyuser\n' | chpasswd && \
+    passwd -l agyuser && \
     mkdir -p /etc/sudoers.d && \
     printf 'agyuser ALL=(ALL:ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/agyuser && \
     chmod 0440 /etc/sudoers.d/agyuser

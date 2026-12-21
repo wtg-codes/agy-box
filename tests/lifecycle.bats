@@ -95,9 +95,9 @@ EOF
 
 @test "agy-box-manager: load_config migrates legacy AGY_PRIMARY_ENGINE when AGY_DEFAULT_MODE is absent" {
   mkdir -p "$HOME/.config/agy-box"
-  create_mock "custom-podman" 'exit 0'
+  create_mock "docker" 'exit 0'
   cat <<'EOF' > "$HOME/.config/agy-box/config.env"
-AGY_CONTAINER_MANAGER="custom-podman"
+AGY_CONTAINER_MANAGER="docker"
 AGY_PRIMARY_ENGINE="distrobox"
 AGY_KEYRING_MODE="isolated"
 AGY_PROFILE_SEEDING="true"
@@ -105,7 +105,14 @@ EOF
 
   run bash -c 'source ./agy-box-manager && load_config && echo "$AGY_DEFAULT_MODE|$AGY_KEYRING_MODE|$AGY_PROFILE_SEEDING|$AGY_FORWARD_SSH_AGENT|$AGY_VDI_BIND|$DBX_CONTAINER_MANAGER"'
   [ "$status" -eq 0 ]
-  [ "$output" = "workstation|isolated|true|false|127.0.0.1|custom-podman" ]
+  [ "$output" = "workstation|isolated|true|false|127.0.0.1|docker" ]
+
+  cat <<'EOF' > "$HOME/.config/agy-box/config.env"
+AGY_CONTAINER_MANAGER="custom-podman"
+AGY_PRIMARY_ENGINE="distrobox"
+EOF
+  run bash -c 'source ./agy-box-manager && load_config'
+  [ "$status" -ne 0 ]
 
   cat <<'EOF' > "$HOME/.config/agy-box/config.env"
 AGY_PRIMARY_ENGINE="podman"
