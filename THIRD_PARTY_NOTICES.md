@@ -14,9 +14,9 @@ Published container images bundle third-party open-source and proprietary compon
 | :--- | :--- | :--- | :--- |
 | **Google Chrome** (`google-chrome-stable`) | `amd64` | `dl.google.com/linux/chrome/deb/` | Proprietary — Google Chrome Terms of Service |
 | **Microsoft Visual Studio Code** (`code`) | `amd64`, `arm64` | `packages.microsoft.com/repos/code` | Proprietary binary distribution — Microsoft Software License Terms (upstream OSS code under MIT) |
-| **Google Antigravity (Agent UI)** | `amd64`, `arm64` | `storage.googleapis.com/antigravity-public/antigravity-hub` (`2.31.0`) | Proprietary — Google Antigravity Terms of Service |
-| **Google Antigravity CLI (`agy`)** | `amd64`, `arm64` | `storage.googleapis.com/antigravity-public/antigravity-cli` (`1.5.5`) | Proprietary — Google Antigravity Terms of Service |
-| **Google Antigravity Python SDK (`google-antigravity`)** | `amd64`, `arm64` | PyPI (`0.1.23`) | Proprietary / Vendor — see upstream package metadata and Google terms |
+| **Google Antigravity (Agent UI)** | `amd64`, `arm64` | `storage.googleapis.com/antigravity-public/antigravity-hub` (`2.42.0`) | Proprietary — Google Antigravity Terms of Service |
+| **Google Antigravity CLI (`agy`)** | `amd64`, `arm64` | `storage.googleapis.com/antigravity-public/antigravity-cli` (`1.6.1`) | Proprietary — Google Antigravity Terms of Service |
+| **Google Antigravity Python SDK (`google-antigravity`)** | `amd64`, `arm64` | PyPI (`0.1.24`) | Proprietary / Vendor — see upstream package metadata and Google terms |
 
 ---
 
