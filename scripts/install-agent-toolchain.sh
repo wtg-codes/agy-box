@@ -15,7 +15,7 @@
 # It installs (all versions pinned, downloads verified by checksum):
 #   - Google Antigravity (Agent UI)  /opt/antigravity     -> /usr/local/bin/antigravity
 #   - Antigravity CLI                /usr/local/bin/agy
-#   - Antigravity SDK                google-antigravity==0.1.23
+#   - Antigravity SDK                google-antigravity==0.1.24
 #   - Google ADK                     google-adk==2.1.0    -> /usr/local/bin/adk
 #
 # Safe to re-run (idempotent): every component is re-installed at its pinned
@@ -139,18 +139,18 @@ case "$arch" in
     x86_64)
         CLI_ARCH="linux-x64"
         CLI_TARBALL="cli_linux_x64.tar.gz"
-        CLI_SHA512="746a2bd73f83b65d9b44f2fc55d0f0f511ff7f89702846213eeabd76d06bc9c98576b424c2babc7b947f15e518447b946ba02dca260b778363c55c07a7f7a277"
+        CLI_SHA512="30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0"
         HUB_ARCH="linux-x64"
-        HUB_SHA256="30ccdea1fff0bf643b7f6e7aa493240d13ec1d866acf4f89c2a6cc3a2c33369c"
+        HUB_SHA256="3d676365baf5620584ddd81e14f25b62d6886f8dd75305ec06d2827cbf8987b2"
         UV_TRIPLE="x86_64-unknown-linux-musl"
         UV_SHA256="287491da03f2a785c70fa75b13e1f849918c2f2b5415fe84876b8214eeb792f9"
         ;;
     aarch64|arm64)
         CLI_ARCH="linux-arm"
         CLI_TARBALL="cli_linux_arm64.tar.gz"
-        CLI_SHA512="eb3e025c125c1c60a1493a0c1d9cdf15e8372277d6d3b015e8d29e1bd095344eece5cbc2447f238148bd259d5f2daa0f75641adc0ac02b5fad57edc4ed842d59"
+        CLI_SHA512="285b61051acd1d6ff45caf837e7ec8c967fd19ebaae3f9f497f1e1518d90c7eed0cff59a5d210d59f52488655868e405f4fef4cd3d9c9908cd7288edf75cd474"
         HUB_ARCH="linux-arm"
-        HUB_SHA256="0b3cdd17faac0e8ee1f80494787ac1ef78f5404bc216ccecf0e3fe95918b2dac"
+        HUB_SHA256="0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
         UV_TRIPLE="aarch64-unknown-linux-musl"
         UV_SHA256="2d3ec076a0c4c0e8250bb6418c44080828b544f1a3be0b6e46adf9fb6923de45"
         ;;
@@ -234,10 +234,10 @@ ensure_default_settings() {
     fi
 }
 
-# --- 1. Google Antigravity (Agent UI) (2.31.0 Tarball) ------------------------
+# --- 1. Google Antigravity (Agent UI) (2.42.0 Tarball) ----------------------
 step "Installing Google Antigravity (Agent UI)"
-IDE_VERSION="2.31.0"
-IDE_EXEC_ID="6379060755038208"
+IDE_VERSION="2.42.0"
+IDE_EXEC_ID="6194469217894400"
 IDE_URL="https://storage.googleapis.com/antigravity-public/antigravity-hub/${IDE_VERSION}-${IDE_EXEC_ID}/${HUB_ARCH}/Antigravity.tar.gz"
 install_app_tarball "$IDE_URL" "$HUB_SHA256" "$SHARE_DIR/antigravity"
 
@@ -355,10 +355,10 @@ elif [ -n "${HOME:-}" ]; then
 fi
 
 
-# --- 3. Antigravity CLI (1.5.5 Tarball) ---------------------------------------
+# --- 3. Antigravity CLI (1.6.1 Tarball) -------------------------------------
 step "Installing Antigravity CLI (agy)"
-CLI_VERSION="1.5.5"
-CLI_EXEC_ID="6740358537805824"
+CLI_VERSION="1.6.1"
+CLI_EXEC_ID="5833254750781440"
 CLI_URL="https://storage.googleapis.com/antigravity-public/antigravity-cli/${CLI_VERSION}-${CLI_EXEC_ID}/${CLI_ARCH}/${CLI_TARBALL}"
 
 download_verify "$CLI_URL" sha512 "$CLI_SHA512" "$WORK_DIR/$CLI_TARBALL"
@@ -388,7 +388,7 @@ if [ "$MODE" = "system" ]; then
     rm -rf "$PY_VENV"
     run_tc_cmd python3 -m venv --without-pip "$PY_VENV"
     run_tc_cmd "$UV_BIN" pip install --python "$PY_VENV/bin/python" \
-        pip google-adk==2.1.0 google-antigravity==0.1.23
+        pip google-adk==2.1.0 google-antigravity==0.1.24
     ln -sf "$PY_VENV/bin/adk" /usr/local/bin/adk
     # Enable system python3 to find the packages via .pth file
     for pydir in /usr/local/lib/python*/dist-packages /usr/lib/python*/dist-packages; do
@@ -402,7 +402,7 @@ if [ "$MODE" = "system" ]; then
     done
 else
     step "Installing Antigravity SDK"
-    run_tc_cmd pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-antigravity==0.1.23
+    run_tc_cmd pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-antigravity==0.1.24
 
     step "Installing Google ADK"
     run_tc_cmd pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-adk==2.1.0
