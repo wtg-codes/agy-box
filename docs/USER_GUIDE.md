@@ -362,14 +362,14 @@ This repository includes [`.devcontainer/devcontainer.json`](../.devcontainer/de
 The Antigravity toolchain is **pre-baked system-wide** into `/opt` and `/usr/local/bin` during image build via `agy-install-toolchain --system` ([`scripts/install-agent-toolchain.sh`](../scripts/install-agent-toolchain.sh)), and can be updated per box into `~/.local` via `agy-install-toolchain` (logging to `~/.local/state/agy-box/toolchain.log`).
 
 ### Google Antigravity (Agent UI)
-* **Install:** `/opt/antigravity` → `/usr/local/bin/antigravity` (`2.31.0`, SHA-256 verified for `x64` and `arm64`).
+* **Install:** `/opt/antigravity` → `/usr/local/bin/antigravity` (`2.42.0`, SHA-256 verified for `x64` and `arm64`).
 * **Wrapper:** Launches with container-safe flags (`--disable-dev-shm-usage --disable-gpu --no-sandbox`), `--password-store=basic` fallback when host SecretService is isolated/unavailable, and Chrome CDP integration.
 
 ### Antigravity CLI (`agy`)
-* **Path:** `/usr/local/bin/agy` (`1.5.5`, updated per user in `~/.local/bin/agy`). Executed inside the box via `agy-box-manager enter` (`agy-box-manager` never overwrites `~/.local/bin/agy` on your host).
+* **Path:** `/usr/local/bin/agy` (`1.6.1`, updated per user in `~/.local/bin/agy`). Executed inside the box via `agy-box-manager enter` (`agy-box-manager` never overwrites `~/.local/bin/agy` on your host).
 
 ### Antigravity SDK (`google-antigravity`) & Google ADK
-* **Origin:** PyPI (`google-antigravity==0.1.23`, `google-adk==2.1.0`), installed with pinned `uv` into `/opt/agy-python`.
+* **Origin:** PyPI (`google-antigravity==0.1.24`, `google-adk==2.1.0`), installed with pinned `uv` into `/opt/agy-python`.
 
 ### CNCF Tooling
 * Checksum-verified **`kubectl`, `helm`, `k9s`** ([`scripts/install-tools.sh`](../scripts/install-tools.sh)).

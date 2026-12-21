@@ -18,6 +18,11 @@ name: CI/CD
   schedule:
     - cron: "30 0 * * *"
   workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: "Force full no-cache rebuild and sync latest toolchain from agy-easy-install"
+        type: boolean
+        default: false
 
 # Only PR runs are cancelled by newer pushes. Runs on main/tags are never
 # cancelled mid-publish (between push-by-digest and tagging).
@@ -37,10 +42,152 @@ env:
   DOCKER_BUILD_RECORD_UPLOAD: "false"
 
 jobs:
+  # Fast gate (<5s) run before linting/building: on scheduled nightly runs,
+  # compares upstream agy-easy-install/versions.json against the published
+  # :latest image's org.agy-box.toolchain.versions OCI label (no image pull).
+  # Skips no-change nights (Mon-Sat) and refreshes weekly on Sundays.
+  check-updates:
+    name: Check for Upstream Updates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      should_build: ${{ steps.decide.outputs.should_build }}
+      sync_toolchain: ${{ steps.decide.outputs.sync_toolchain }}
+      no_cache: ${{ steps.decide.outputs.no_cache }}
+      reason: ${{ steps.decide.outputs.reason }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+
+      - name: Decide whether to build
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild == true && 'true' || 'false' }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ env.IMAGE }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          should_build="true"
+          sync_toolchain="false"
+          no_cache="false"
+          reason=""
+
+          case "$EVENT_NAME" in
+            pull_request|push)
+              reason="Event '${EVENT_NAME}' always validates and builds current branch pins."
+              ;;
+            workflow_dispatch)
+              if [ "$FORCE_REBUILD" = "true" ]; then
+                sync_toolchain="true"
+                no_cache="true"
+                reason="Manual dispatch with force_rebuild=true (syncing upstream toolchain, no cache)."
+              else
+                reason="Manual dispatch with force_rebuild=false (using current branch pins)."
+              fi
+              ;;
+            schedule)
+              tmp_out="$(mktemp)"
+              rc=0
+              python3 scripts/sync-toolchain-versions.py --check --github-output "$tmp_out" || rc=$?
+              if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+                rm -f "$tmp_out"
+                echo "::error::Failed to inspect upstream agy-easy-install versions.json (exit ${rc})."
+                exit "$rc"
+              fi
+              upstream_fp="$(awk -F= '/^upstream_fp=/ { print substr($0, 13) }' "$tmp_out")"
+              rm -f "$tmp_out"
+
+              # Fetch published :latest OCI label via GHCR HTTP API (no image pull).
+              published_fp=""
+              repo_lower="$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+              token_resp="$(curl -fsSL -H "Authorization: Bearer ${GHCR_TOKEN}" \
+                "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo_lower}:pull" 2>/dev/null || true)"
+              ghcr_bearer="$(printf '%s' "$token_resp" | jq -r '.token // empty' 2>/dev/null || true)"
+              if [ -z "$ghcr_bearer" ]; then
+                token_resp="$(curl -fsSL "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo_lower}:pull" 2>/dev/null || true)"
+                ghcr_bearer="$(printf '%s' "$token_resp" | jq -r '.token // empty' 2>/dev/null || true)"
+              fi
+              if [ -n "$ghcr_bearer" ]; then
+                accept_idx="application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
+                index_json="$(curl -fsSL -H "Authorization: Bearer ${ghcr_bearer}" -H "Accept: ${accept_idx}" \
+                  "https://ghcr.io/v2/${repo_lower}/manifests/latest" 2>/dev/null || true)"
+                if [ -n "$index_json" ]; then
+                  amd64_digest="$(printf '%s' "$index_json" | jq -r '
+                    if (.manifests | type) == "array" then
+                      (.manifests | map(select(.platform.os == "linux" and .platform.architecture == "amd64")) | .[0].digest // empty)
+                    else
+                      empty
+                    end
+                  ' 2>/dev/null || true)"
+                  if [ -n "$amd64_digest" ]; then
+                    manifest_json="$(curl -fsSL -H "Authorization: Bearer ${ghcr_bearer}" \
+                      -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+                      "https://ghcr.io/v2/${repo_lower}/manifests/${amd64_digest}" 2>/dev/null || true)"
+                  else
+                    manifest_json="$index_json"
+                  fi
+                  cfg_digest="$(printf '%s' "$manifest_json" | jq -r '.config.digest // empty' 2>/dev/null || true)"
+                  if [ -n "$cfg_digest" ]; then
+                    cfg_json="$(curl -fsSL -H "Authorization: Bearer ${ghcr_bearer}" \
+                      "https://ghcr.io/v2/${repo_lower}/blobs/${cfg_digest}" 2>/dev/null || true)"
+                    published_fp="$(printf '%s' "$cfg_json" | jq -r '.config.Labels["org.agy-box.toolchain.versions"] // empty' 2>/dev/null || true)"
+                  fi
+                fi
+              fi
+
+              is_sunday="false"
+              if [ "$(date -u +%u)" = "7" ]; then
+                is_sunday="true"
+              fi
+
+              if [ "$upstream_fp" != "$published_fp" ]; then
+                should_build="true"
+                sync_toolchain="true"
+                no_cache="true"
+                reason="Upstream toolchain updated (${published_fp:-none} -> ${upstream_fp})"
+              elif [ "$is_sunday" = "true" ]; then
+                should_build="true"
+                sync_toolchain="true"
+                no_cache="true"
+                reason="Weekly OS and browser package refresh (${upstream_fp})"
+              else
+                should_build="false"
+                sync_toolchain="false"
+                no_cache="false"
+                reason="Up to date (${published_fp}); skipping nightly rebuild"
+              fi
+              ;;
+            *)
+              reason="Event '${EVENT_NAME}' triggering standard build."
+              ;;
+          esac
+
+          {
+            echo "should_build=${should_build}"
+            echo "sync_toolchain=${sync_toolchain}"
+            echo "no_cache=${no_cache}"
+            echo "reason=${reason}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Update Gate"
+            echo "- **should_build**: \`${should_build}\`"
+            echo "- **sync_toolchain**: \`${sync_toolchain}\`"
+            echo "- **no_cache**: \`${no_cache}\`"
+            echo "- **reason**: ${reason}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # Self-hosted runners never execute code from fork PRs (public repo): those
   # jobs fall back to GitHub-hosted runners.
   lint:
     name: Lint Codebase
+    needs: [check-updates]
+    if: needs.check-updates.outputs.should_build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -123,6 +270,8 @@ jobs:
 
   test-scripts:
     name: Run Script Tests
+    needs: [check-updates]
+    if: needs.check-updates.outputs.should_build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -150,6 +299,8 @@ jobs:
   # into a multi-arch manifest index via `docker buildx imagetools create`.
   build:
     name: Build & Validate Image (${{ matrix.arch }})
+    needs: [check-updates]
+    if: needs.check-updates.outputs.should_build == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -168,6 +319,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+
+      - name: Sync toolchain versions from agy-easy-install
+        if: needs.check-updates.outputs.sync_toolchain == 'true'
+        run: python3 scripts/sync-toolchain-versions.py
+
+      - name: Read toolchain version fingerprint
+        id: toolchain
+        run: echo "fp=$(python3 scripts/sync-toolchain-versions.py --print-current)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx (GitHub-hosted)
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
@@ -191,6 +350,7 @@ jobs:
           # Keep the Containerfile's description instead of the repo description.
           labels: |
             org.opencontainers.image.description=Antigravity Dev Box (agy-box) — hardened rootless container workspace with AI agent toolchain and browser VDI
+            org.agy-box.toolchain.versions=${{ steps.toolchain.outputs.fp }}
 
       - name: Build and load image into Docker
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
@@ -199,6 +359,7 @@ jobs:
           context: .
           file: ./Containerfile
           load: true
+          no-cache: ${{ needs.check-updates.outputs.no_cache == 'true' }}
           platforms: linux/${{ matrix.arch }}
           tags: localhost/agy-box:test
           labels: ${{ steps.meta.outputs.labels }}
@@ -419,3 +580,61 @@ jobs:
         with:
           generate_release_notes: true
           files: ${{ runner.temp }}/sboms/*.spdx.json
+
+  # Keeps scripts/install-agent-toolchain.sh on main in sync with the versions
+  # baked into the published :latest/:nightly image via a rolling PR.
+  sync-toolchain-pr:
+    name: Sync Toolchain Pins PR
+    needs: [check-updates, publish-and-release]
+    if: needs.check-updates.outputs.sync_toolchain == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: main
+
+      - name: Sync toolchain pins and open or update rolling PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tmp_out="$(mktemp)"
+          rc=0
+          python3 scripts/sync-toolchain-versions.py --check --github-output "$tmp_out" || rc=$?
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+            rm -f "$tmp_out"
+            exit "$rc"
+          fi
+          hub_ver="$(awk -F= '/^hub_version=/ { print substr($0, 13) }' "$tmp_out")"
+          cli_ver="$(awk -F= '/^cli_version=/ { print substr($0, 13) }' "$tmp_out")"
+          sdk_ver="$(awk -F= '/^sdk_version=/ { print substr($0, 13) }' "$tmp_out")"
+          rm -f "$tmp_out"
+
+          python3 scripts/sync-toolchain-versions.py
+          if git diff --quiet scripts/install-agent-toolchain.sh; then
+            echo "scripts/install-agent-toolchain.sh is already up to date with agy-easy-install."
+            exit 0
+          fi
+
+          branch="chore/sync-toolchain-versions"
+          title="chore(toolchain): sync versions from agy-easy-install (Hub ${hub_ver}, CLI ${cli_ver}, SDK ${sdk_ver})"
+          body="Automated sync from \`wtg-codes/agy-easy-install/versions.json\` following the published \`:latest\`/\`:nightly\` build.\n\n- Google Antigravity (Hub): \`${hub_ver}\`\n- Antigravity CLI (\`agy\`): \`${cli_ver}\`\n- Antigravity SDK: \`${sdk_ver}\`"
+
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add scripts/install-agent-toolchain.sh
+          git commit -m "$title"
+          git push --force-with-lease origin "$branch"
+
+          existing_pr="$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing_pr" ]; then
+            gh pr edit "$existing_pr" --title "$title" --body "$(printf '%b' "$body")"
+          else
+            gh pr create --base main --head "$branch" --title "$title" --body "$(printf '%b' "$body")"
+          fi

@@ -130,9 +130,16 @@ UVEOF
   [ ! -e "$HOME/.local/bin/agy.new" ]
   [ ! -e "$HOME/.local/share/antigravity.new" ]
 
-  grep -F 'https://storage.googleapis.com/antigravity-public/antigravity-hub/2.31.0-6379060755038208/linux-x64/Antigravity.tar.gz' "$TEST_LOG"
-  grep -F 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.5-6740358537805824/linux-x64/cli_linux_x64.tar.gz' "$TEST_LOG"
-  grep -F 'pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-antigravity==0.1.23' "$TEST_LOG"
+  local ide_ver ide_id cli_ver cli_id sdk_ver
+  ide_ver=$(sed -n 's/^IDE_VERSION="\([^"]*\)"$/\1/p' ./scripts/install-agent-toolchain.sh)
+  ide_id=$(sed -n 's/^IDE_EXEC_ID="\([^"]*\)"$/\1/p' ./scripts/install-agent-toolchain.sh)
+  cli_ver=$(sed -n 's/^CLI_VERSION="\([^"]*\)"$/\1/p' ./scripts/install-agent-toolchain.sh)
+  cli_id=$(sed -n 's/^CLI_EXEC_ID="\([^"]*\)"$/\1/p' ./scripts/install-agent-toolchain.sh)
+  sdk_ver=$(sed -n 's/.*google-antigravity==\([0-9.]*\).*/\1/p' ./scripts/install-agent-toolchain.sh | head -n 1)
+
+  grep -F "https://storage.googleapis.com/antigravity-public/antigravity-hub/${ide_ver}-${ide_id}/linux-x64/Antigravity.tar.gz" "$TEST_LOG"
+  grep -F "https://storage.googleapis.com/antigravity-public/antigravity-cli/${cli_ver}-${cli_id}/linux-x64/cli_linux_x64.tar.gz" "$TEST_LOG"
+  grep -F "pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-antigravity==${sdk_ver}" "$TEST_LOG"
   grep -F 'pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-adk==2.1.0' "$TEST_LOG"
   refute_grep -F 'gemini-cli' "$TEST_LOG"
   refute_grep -F '/usr/bin/agy' "$TEST_LOG"
@@ -193,8 +200,14 @@ UVEOF
   echo "$output"
   [ "$status" -eq 0 ]
 
-  grep -F 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.5-6740358537805824/linux-arm/cli_linux_arm64.tar.gz' "$TEST_LOG"
-  grep -F 'https://storage.googleapis.com/antigravity-public/antigravity-hub/2.31.0-6379060755038208/linux-arm/Antigravity.tar.gz' "$TEST_LOG"
+  local ide_ver ide_id cli_ver cli_id
+  ide_ver=$(sed -n 's/^IDE_VERSION="\([^"]*\)"$/\1/p' ./scripts/install-agent-toolchain.sh)
+  ide_id=$(sed -n 's/^IDE_EXEC_ID="\([^"]*\)"$/\1/p' ./scripts/install-agent-toolchain.sh)
+  cli_ver=$(sed -n 's/^CLI_VERSION="\([^"]*\)"$/\1/p' ./scripts/install-agent-toolchain.sh)
+  cli_id=$(sed -n 's/^CLI_EXEC_ID="\([^"]*\)"$/\1/p' ./scripts/install-agent-toolchain.sh)
+
+  grep -F "https://storage.googleapis.com/antigravity-public/antigravity-cli/${cli_ver}-${cli_id}/linux-arm/cli_linux_arm64.tar.gz" "$TEST_LOG"
+  grep -F "https://storage.googleapis.com/antigravity-public/antigravity-hub/${ide_ver}-${ide_id}/linux-arm/Antigravity.tar.gz" "$TEST_LOG"
   [ -x "$HOME/.local/bin/agy" ]
 }
 
