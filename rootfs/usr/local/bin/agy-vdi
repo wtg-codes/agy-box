@@ -12,10 +12,15 @@ set -Eeuo pipefail
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
 
-# Unset Wayland environment to prevent x11vnc and other X11 tools from
-# attempting to connect to a Wayland host display exported by Distrobox
+# Force X11 backends inside VDI so GTK3/Qt/Electron apps render on Xvfb
+# instead of falling back to a host Wayland socket in $XDG_RUNTIME_DIR/wayland-0.
 unset WAYLAND_DISPLAY
-unset XDG_SESSION_TYPE
+export XDG_SESSION_TYPE="x11"
+export GDK_BACKEND="x11"
+export QT_QPA_PLATFORM="xcb"
+export CLUTTER_BACKEND="x11"
+export SDL_VIDEODRIVER="x11"
+export ELECTRON_OZONE_PLATFORM_HINT="x11"
 
 if [[ -z "${HOME:-}" ]]; then
     HOME="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || echo "/tmp")"
@@ -370,9 +375,11 @@ if [[ -f "${HOME}/Desktop/AntigravitySDK.desktop" && -f /etc/skel/Desktop/Antigr
 fi
 for legacy_shortcut in Terminal.desktop AntigravityCLI.desktop AntigravitySDK.desktop; do
     if [[ -f "${HOME}/Desktop/${legacy_shortcut}" && -f "/etc/skel/Desktop/${legacy_shortcut}" ]] && \
-       grep -qE '^Exec=xterm([[:space:]]|$)' "${HOME}/Desktop/${legacy_shortcut}" 2>/dev/null; then
+       { grep -qE '^Exec=xterm([[:space:]]|$)' "${HOME}/Desktop/${legacy_shortcut}" 2>/dev/null || \
+         { grep -qE '^Exec=xfce4-terminal([[:space:]]|$)' "${HOME}/Desktop/${legacy_shortcut}" 2>/dev/null && \
+           ! grep -qF -- '--disable-server' "${HOME}/Desktop/${legacy_shortcut}" 2>/dev/null; }; }; then
         cp -f "/etc/skel/Desktop/${legacy_shortcut}" "${HOME}/Desktop/${legacy_shortcut}" 2>/dev/null || true
-        vdi_log "INFO" "Upgraded legacy xterm desktop shortcut ${HOME}/Desktop/${legacy_shortcut}"
+        vdi_log "INFO" "Upgraded desktop terminal shortcut ${HOME}/Desktop/${legacy_shortcut}"
     fi
 done
 if [[ -d /etc/skel/Desktop ]]; then
@@ -591,8 +598,8 @@ echo -e "${YELLOW}Press [q] or [Ctrl+C] to stop the virtual desktop session.${NC
 # 5. Set up the desktop environment (prefer xfce4-terminal; keep xterm as fallback)
 if command -v xfce4-terminal &>/dev/null; then
     echo -e "${BLUE}[INFO] Launching terminal...${NC}"
-    vdi_log "CMD" "xfce4-terminal --title='agy-box Terminal' --geometry=110x36+50+50"
-    xfce4-terminal --title='agy-box Terminal' --geometry=110x36+50+50 &
+    vdi_log "CMD" "xfce4-terminal --disable-server --title='agy-box Terminal' --geometry=110x36+50+50"
+    xfce4-terminal --disable-server --title='agy-box Terminal' --geometry=110x36+50+50 &
 elif command -v xterm &>/dev/null; then
     echo -e "${BLUE}[INFO] Launching terminal...${NC}"
     vdi_log "CMD" "xterm -u8 -T 'agy-box Terminal'"

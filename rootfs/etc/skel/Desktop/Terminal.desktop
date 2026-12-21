@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Terminal
-Exec=xfce4-terminal --title="agy-box Terminal" --geometry=110x36
+Exec=xfce4-terminal --disable-server --title="agy-box Terminal" --geometry=110x36
 Icon=utilities-terminal
 Terminal=false
 Categories=System;

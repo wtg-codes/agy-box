@@ -455,6 +455,7 @@ EOF2
     rootfs/etc/skel/Desktop/AntigravityCLI.desktop \
     rootfs/etc/skel/Desktop/AntigravitySDK.desktop; do
     grep -F 'xfce4-terminal' "$f"
+    grep -F -- '--disable-server' "$f"
     refute_grep -E '(^|[[:space:]=])xterm([[:space:]]|$)' "$f"
   done
 
