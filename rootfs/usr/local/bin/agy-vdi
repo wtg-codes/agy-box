@@ -23,6 +23,7 @@ if [[ -z "${HOME:-}" ]]; then
 fi
 
 LOCAL_DBUS_PID=""
+LOCAL_XFCONFD_PID=""
 
 # The Antigravity toolchain (antigravity, agy, adk) is
 # installed per user into ~/.local/bin by agy-install-toolchain. agy-vdi is
@@ -257,6 +258,10 @@ cleanup() {
         kill -9 $jobs_to_kill 2>/dev/null || true
     fi
 
+    if [[ -n "${LOCAL_XFCONFD_PID:-}" ]]; then
+        kill "$LOCAL_XFCONFD_PID" 2>/dev/null || true
+    fi
+
     if [[ -n "${LOCAL_DBUS_PID:-}" ]]; then
         kill "$LOCAL_DBUS_PID" 2>/dev/null || true
     fi
@@ -363,10 +368,26 @@ if [[ -f "${HOME}/Desktop/AntigravitySDK.desktop" && -f /etc/skel/Desktop/Antigr
    grep -q '^Name=Google Antigravity (SDK)$' "${HOME}/Desktop/AntigravitySDK.desktop" 2>/dev/null; then
     cp -f /etc/skel/Desktop/AntigravitySDK.desktop "${HOME}/Desktop/AntigravitySDK.desktop" 2>/dev/null || true
 fi
+for legacy_shortcut in Terminal.desktop AntigravityCLI.desktop AntigravitySDK.desktop; do
+    if [[ -f "${HOME}/Desktop/${legacy_shortcut}" && -f "/etc/skel/Desktop/${legacy_shortcut}" ]] && \
+       grep -qE '^Exec=xterm([[:space:]]|$)' "${HOME}/Desktop/${legacy_shortcut}" 2>/dev/null; then
+        cp -f "/etc/skel/Desktop/${legacy_shortcut}" "${HOME}/Desktop/${legacy_shortcut}" 2>/dev/null || true
+        vdi_log "INFO" "Upgraded legacy xterm desktop shortcut ${HOME}/Desktop/${legacy_shortcut}"
+    fi
+done
 if [[ -d /etc/skel/Desktop ]]; then
     cp -rn /etc/skel/Desktop/. "${HOME}/Desktop/" 2>/dev/null || true
 fi
 chmod +x "${HOME}"/Desktop/*.desktop 2>/dev/null || true
+
+# Seed xfce4-terminal Xfconf settings before starting xfconfd so the daemon loads them on startup
+_xfconf_src="/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml"
+_xfconf_target="${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml"
+if [[ ! -f "$_xfconf_target" && -f "$_xfconf_src" ]]; then
+    mkdir -p "$(dirname "$_xfconf_target")"
+    cp -f "$_xfconf_src" "$_xfconf_target" 2>/dev/null || true
+    vdi_log "INFO" "Seeded xfce4-terminal Xfconf settings to ${_xfconf_target}"
+fi
 
 # Upgrade any outdated user-level ~/.local/bin/antigravity wrapper lacking --password-store=basic
 if [[ -f "${HOME}/.local/bin/antigravity" && -f /usr/local/bin/antigravity ]] && \
@@ -403,6 +424,33 @@ _dbus_has_secrets_service() {
     return 1
 }
 
+_dbus_has_xfconf() {
+    command -v dbus-send &>/dev/null || return 1
+    if grep -q 'org\.xfce\.Xfconf' < <(dbus-send --session --reply-timeout=1500 --dest=org.freedesktop.DBus --type=method_call --print-reply \
+        /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>/dev/null || true); then
+        return 0
+    fi
+    if grep -q 'org\.xfce\.Xfconf' < <(dbus-send --session --reply-timeout=1500 --dest=org.freedesktop.DBus --type=method_call --print-reply \
+        /org/freedesktop/DBus org.freedesktop.DBus.ListActivatableNames 2>/dev/null || true); then
+        return 0
+    fi
+    return 1
+}
+
+_find_xfconfd() {
+    local candidate
+    for candidate in \
+        /usr/lib/x86_64-linux-gnu/xfce4/xfconf/xfconfd \
+        /usr/lib/aarch64-linux-gnu/xfce4/xfconf/xfconfd \
+        /usr/lib/xfce4/xfconf/xfconfd; do
+        if [[ -x "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
 if [[ "${AGY_KEYRING_MODE:-host}" != "host" ]]; then
     unset DBUS_SESSION_BUS_ADDRESS
 fi
@@ -433,7 +481,25 @@ else
     vdi_log "INFO" "Keyring mode: host SecretService active over ${DBUS_SESSION_BUS_ADDRESS:-session-bus}"
 fi
 
-# Ensure 256-color/truecolor terminal environment for IceWM and terminal apps
+# Start container xfconfd when host D-Bus lacks org.xfce.Xfconf (e.g. non-Xfce workstation hosts)
+if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && ! _dbus_has_xfconf; then
+    if _xfconfd_bin="$(_find_xfconfd)"; then
+        "$_xfconfd_bin" >/dev/null 2>&1 &
+        LOCAL_XFCONFD_PID=$!
+        vdi_log "INFO" "Spawned local xfconfd (pid=${LOCAL_XFCONFD_PID}, bin=${_xfconfd_bin})"
+    fi
+fi
+
+# Ensure UTF-8 locale and 256-color/truecolor terminal environment for IceWM and terminal apps
+case "${LC_ALL:-}" in
+    C|POSIX) export LC_ALL="C.UTF-8" ;;
+esac
+case "${LANG:-}" in
+    ""|C|POSIX) export LANG="C.UTF-8" ;;
+esac
+case "${LC_CTYPE:-}" in
+    C|POSIX) export LC_CTYPE="C.UTF-8" ;;
+esac
 export TERM="xterm-256color"
 export COLORTERM="truecolor"
 
@@ -529,8 +595,12 @@ if command -v xfce4-terminal &>/dev/null; then
     xfce4-terminal --title='agy-box Terminal' --geometry=110x36+50+50 &
 elif command -v xterm &>/dev/null; then
     echo -e "${BLUE}[INFO] Launching terminal...${NC}"
-    vdi_log "CMD" "xterm -T 'agy-box Terminal'"
-    xterm -fa 'Monospace' -fs 12 -bg '#1a1b2e' -fg '#e0e0e0' -geometry 100x35+50+50 -T 'agy-box Terminal' &
+    vdi_log "CMD" "xterm -u8 -T 'agy-box Terminal'"
+    xterm -u8 -fa 'DejaVu Sans Mono' -fs 12 -bg '#1a1b2e' -fg '#e0e0e0' \
+        -xrm 'XTerm*utf8: 1' -xrm 'XTerm*locale: true' \
+        -xrm 'XTerm*color4: #7aa2f7' -xrm 'XTerm*color12: #89b4fa' \
+        -xrm 'XTerm*color1: #f7768e' -xrm 'XTerm*color8: #7f849c' \
+        -geometry 110x36+50+50 -T 'agy-box Terminal' &
 fi
 
 # Block and keep shell open while monitoring all critical services

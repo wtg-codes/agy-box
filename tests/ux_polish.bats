@@ -271,10 +271,28 @@ sys.exit(proc.wait())
   [ ! -s "$script_log" ]
 }
 
-@test "#88: agy-vdi exports TERM=xterm-256color, COLORTERM=truecolor, and prefers xfce4-terminal over xterm" {
+@test "#88: agy-vdi exports UTF-8 locale, TERM=xterm-256color, COLORTERM=truecolor, configures xfconfd, upgrades xterm launchers, and prefers xfce4-terminal over xterm" {
   run grep -qF 'export TERM="xterm-256color"' ./rootfs/usr/local/bin/agy-vdi
   [ "$status" -eq 0 ]
   run grep -qF 'export COLORTERM="truecolor"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'export LANG="C.UTF-8"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'export LC_ALL="C.UTF-8"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'export LC_CTYPE="C.UTF-8"' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF '_dbus_has_xfconf' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF '_find_xfconfd' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'LOCAL_XFCONFD_PID' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF 'xfce4-terminal.xml' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF '^Exec=xterm([[:space:]]|$)' ./rootfs/usr/local/bin/agy-vdi
+  [ "$status" -eq 0 ]
+  run grep -qF "xterm -u8 -fa 'DejaVu Sans Mono'" ./rootfs/usr/local/bin/agy-vdi
   [ "$status" -eq 0 ]
   run grep -qF "xfce4-terminal --title='agy-box Terminal' --geometry=110x36+50+50" ./rootfs/usr/local/bin/agy-vdi
   [ "$status" -eq 0 ]

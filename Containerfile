@@ -4,6 +4,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 LABEL org.opencontainers.image.description="Antigravity Dev Box (agy-box) — hardened rootless container workspace with AI agent toolchain and browser VDI"
 LABEL org.opencontainers.image.licenses="MIT"
+ENV LANG=C.UTF-8
 
 ARG TARGETARCH
 

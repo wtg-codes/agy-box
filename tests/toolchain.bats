@@ -417,13 +417,34 @@ EOF2
 }
 
 @test "IceWM and desktop terminal launchers use xfce4-terminal with dark theme and profile.d exports truecolor" {
+  grep -F 'ENV LANG=C.UTF-8' Containerfile
+
   [ -f rootfs/etc/skel/.config/xfce4/terminal/terminalrc ]
   grep -F 'ColorBackground=#1a1b2e' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
   grep -F 'ColorForeground=#e0e0e0' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+  grep -F 'ColorCursor=#e0e0e0' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+  grep -F 'ColorBoldIsBright=TRUE' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+  grep -F 'ColorPalette=#24283b;#f7768e;#9ece6a;#e0af68;#7aa2f7;#bb9af7;#7dcfff;#c0caf5;#7f849c;#ff899d;#b9f27c;#ff9e64;#89b4fa;#d2b7ff;#94e2d5;#f0f4ff' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+  grep -F 'Encoding=UTF-8' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
   grep -F 'FontName=DejaVu Sans Mono 12' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+  grep -F 'FontUseSystem=FALSE' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
   grep -F 'ScrollingLines=10000' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
   grep -F 'MiscDefaultGeometry=110x36' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
   grep -F 'MiscMenubarDefault=FALSE' rootfs/etc/skel/.config/xfce4/terminal/terminalrc
+
+  for xml in \
+    rootfs/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml \
+    rootfs/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml; do
+    [ -f "$xml" ]
+    grep -F 'name="color-background" type="string" value="#1a1b2e"' "$xml"
+    grep -F 'name="color-foreground" type="string" value="#e0e0e0"' "$xml"
+    grep -F 'name="color-palette" type="string" value="#24283b;#f7768e;#9ece6a;#e0af68;#7aa2f7;#bb9af7;#7dcfff;#c0caf5;#7f849c;#ff899d;#b9f27c;#ff9e64;#89b4fa;#d2b7ff;#94e2d5;#f0f4ff"' "$xml"
+    grep -F 'name="font-name" type="string" value="DejaVu Sans Mono 12"' "$xml"
+    grep -F 'name="font-use-system" type="bool" value="false"' "$xml"
+    grep -F 'name="encoding" type="string" value="UTF-8"' "$xml"
+    grep -F 'name="scrolling-lines" type="uint" value="10000"' "$xml"
+    grep -F 'name="misc-menubar-default" type="bool" value="false"' "$xml"
+  done
 
   for f in \
     rootfs/etc/X11/icewm/keys \
@@ -442,9 +463,17 @@ EOF2
   grep -F -- '-x sh -c "cd && exec agy"' rootfs/etc/skel/Desktop/AntigravityCLI.desktop
   grep -F -- '--hold -x python3 -c' rootfs/etc/skel/Desktop/AntigravitySDK.desktop
 
-  run env TERM=xterm DISPLAY=:99 COLORTERM='' sh -c '. ./rootfs/etc/profile.d/agy-toolchain.sh && printf "%s|%s\n" "$TERM" "$COLORTERM"'
+  run env TERM=xterm DISPLAY=:99 COLORTERM='' LANG='' LC_ALL='' LC_CTYPE='' sh -c '. ./rootfs/etc/profile.d/agy-toolchain.sh && printf "%s|%s|%s|%s|%s\n" "$TERM" "$COLORTERM" "$LANG" "$LC_ALL" "$LC_CTYPE"'
   [ "$status" -eq 0 ]
-  [ "$output" = "xterm-256color|truecolor" ]
+  [ "$output" = "xterm-256color|truecolor|C.UTF-8||" ]
+
+  run env TERM=xterm DISPLAY=:99 COLORTERM='' LANG=POSIX LC_ALL=POSIX LC_CTYPE=C sh -c '. ./rootfs/etc/profile.d/agy-toolchain.sh && printf "%s|%s|%s\n" "$LANG" "$LC_ALL" "$LC_CTYPE"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "C.UTF-8|C.UTF-8|C.UTF-8" ]
+
+  run env TERM=xterm DISPLAY=:99 COLORTERM='' LANG=en_US.UTF-8 LC_ALL='' LC_CTYPE='' sh -c '. ./rootfs/etc/profile.d/agy-toolchain.sh && printf "%s\n" "$LANG"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "en_US.UTF-8" ]
 }
 
 @test "entrypoint.sh validates PUID/PGID >= 1000, prunes .config/gcloud, locks password, and supports AGY_DISABLE_SUDO" {

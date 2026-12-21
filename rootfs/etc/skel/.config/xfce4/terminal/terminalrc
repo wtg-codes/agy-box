@@ -1,7 +1,12 @@
 [Configuration]
 ColorBackground=#1a1b2e
 ColorForeground=#e0e0e0
+ColorCursor=#e0e0e0
+ColorBoldIsBright=TRUE
+ColorPalette=#24283b;#f7768e;#9ece6a;#e0af68;#7aa2f7;#bb9af7;#7dcfff;#c0caf5;#7f849c;#ff899d;#b9f27c;#ff9e64;#89b4fa;#d2b7ff;#94e2d5;#f0f4ff
+Encoding=UTF-8
 FontName=DejaVu Sans Mono 12
+FontUseSystem=FALSE
 ScrollingLines=10000
 MiscDefaultGeometry=110x36
 MiscMenubarDefault=FALSE
