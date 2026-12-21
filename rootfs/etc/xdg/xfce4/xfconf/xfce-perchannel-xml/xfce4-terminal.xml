@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-terminal" version="1.0">
+  <property name="color-background" type="string" value="#1a1b2e"/>
+  <property name="color-foreground" type="string" value="#e0e0e0"/>
+  <property name="color-cursor" type="string" value="#e0e0e0"/>
+  <property name="color-bold-is-bright" type="bool" value="true"/>
+  <property name="color-palette" type="string" value="#24283b;#f7768e;#9ece6a;#e0af68;#7aa2f7;#bb9af7;#7dcfff;#c0caf5;#7f849c;#ff899d;#b9f27c;#ff9e64;#89b4fa;#d2b7ff;#94e2d5;#f0f4ff"/>
+  <property name="encoding" type="string" value="UTF-8"/>
+  <property name="font-name" type="string" value="DejaVu Sans Mono 12"/>
+  <property name="font-use-system" type="bool" value="false"/>
+  <property name="misc-default-geometry" type="string" value="110x36"/>
+  <property name="misc-menubar-default" type="bool" value="false"/>
+  <property name="scrolling-lines" type="uint" value="10000"/>
+</channel>

@@ -53,11 +53,86 @@ get_log_dir() {
 CURRENT_BOX_LOG="${CURRENT_BOX_LOG:-}"
 CURRENT_BOX_NAME="${CURRENT_BOX_NAME:-}"
 
+_AGY_TMPS=()
+_cleanup_tmps() {
+  local f
+  for f in "${_AGY_TMPS[@]:-}"; do
+    [ -n "$f" ] && rm -f -- "$f"
+  done
+  _AGY_TMPS=()
+}
+
+validate_box_name() {
+  local n="${1:-}"
+  [[ "$n" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$ && "$n" != *..* ]] && return 0
+  ui_error "❌ Error: Invalid box name '$n' (must match ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$ without '..')."
+  return 1
+}
+
+_need_arg() {
+  [ "$2" -lt 2 ] && { ui_error "❌ Error: $1 requires an argument."; exit 1; }
+  return 0
+}
+_chown_home() {
+  [ "${3:-}" = "podman" ] && [ -d "$1" ] && _is_safe_box_home "$1" || return 0
+  run_logged_silent podman unshare chown -R "$2" "$1" || true
+}
+_check_bind() {
+  is_valid_bind_addr "$1" && return 0
+  ui_error "❌ Error: Invalid VDI bind address '$1' (expected IPv4, ::1, or ::)."
+  return 1
+}
+_check_engine() {
+  [ -z "$1" ] || is_allowed_runtime "$1" || [ "$1" = "distrobox" ] && return 0
+  ui_error "❌ Error: Invalid --engine '$1' (expected podman, docker, or distrobox)."
+  return 1
+}
+_check_branch() {
+  [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]] && return 0
+  ui_error "❌ Error: Invalid branch '$1'."
+  return 1
+}
+_is_safe_box_home() {
+  local t="${1:-}" rt rh rl
+  [ -n "$t" ] || return 1
+  rt=$(realpath -m -- "$t" 2>/dev/null || echo "")
+  rh=$(realpath -m -- "${HOME:-}/.config/agy-box/homes" 2>/dev/null || echo "")
+  rl=$(realpath -m -- "${HOME:-}/.config/agy-box/home" 2>/dev/null || echo "")
+  [ -n "$rt" ] && [ -n "$rh" ] || return 1
+  [[ "$rt" == "$rh/"?* || ( -n "$rl" && "$rt" == "$rl" ) ]]
+}
+
+validate_custom_home() {
+  local h="${1:-}" rh rhome
+  [ -n "$h" ] || { ui_error "❌ Error: --home requires a non-empty path."; return 1; }
+  rh=$(realpath -m -- "$h" 2>/dev/null || echo "")
+  rhome=$(realpath -m -- "${HOME:-}" 2>/dev/null || echo "")
+  [ -n "$rh" ] || { ui_error "❌ Error: Invalid --home path '$h'."; return 1; }
+  [ -n "$rhome" ] && [ "$rh" = "$rhome" ] && { ui_error "❌ Error: --home cannot be \$HOME ($rh)."; return 1; }
+  case "$rh" in
+    /|/home|/tmp|/etc|/etc/*|/usr|/usr/*|/var|/var/*|/root|/root/*|/opt|/opt/*)
+      ui_error "❌ Error: --home cannot target system directory '$rh'."
+      return 1
+      ;;
+  esac
+}
+
+is_allowed_runtime() {
+  [[ "${1:-}" == "podman" || "${1:-}" == "docker" ]]
+}
+
+_vdi_url_host() {
+  case "${1:-127.0.0.1}" in
+    ::1|::) echo "[::1]" ;;
+    *)      echo "127.0.0.1" ;;
+  esac
+}
+
 init_logging() {
   local d
   d=$(get_log_dir)
   [ -z "$d" ] && return 0
-  mkdir -p "$d" 2>/dev/null || return 0
+  (umask 077 && mkdir -p "$d") 2>/dev/null || return 0
   chmod 0700 "$d" 2>/dev/null || true
   local mlog="$d/agy-box-manager.log"
   if [ -f "$mlog" ]; then
@@ -70,7 +145,12 @@ init_logging() {
 }
 
 set_box_log_context() {
-  CURRENT_BOX_NAME="${1:-}"
+  if [ -n "${1:-}" ]; then
+    validate_box_name "$1" || return 1
+    CURRENT_BOX_NAME="$1"
+  else
+    CURRENT_BOX_NAME=""
+  fi
   local d
   d=$(get_log_dir)
   if [ -n "$CURRENT_BOX_NAME" ] && [ -n "$d" ]; then
@@ -90,19 +170,22 @@ collect_log_targets() {
   d=$(get_log_dir)
   [ -z "$d" ] && return 0
   local mlog="$d/agy-box-manager.log"
-  if touch "$mlog" 2>/dev/null; then
+  if (umask 077 && touch "$mlog") 2>/dev/null; then
+    chmod 0600 "$mlog" 2>/dev/null || true
     LOG_TARGETS+=("$mlog")
   fi
-  if [ -n "${CURRENT_BOX_LOG:-}" ] && [ "$CURRENT_BOX_LOG" != "$mlog" ] && touch "$CURRENT_BOX_LOG" 2>/dev/null; then
+  if [ -n "${CURRENT_BOX_LOG:-}" ] && [ "$CURRENT_BOX_LOG" != "$mlog" ] && (umask 077 && touch "$CURRENT_BOX_LOG") 2>/dev/null; then
+    chmod 0600 "$CURRENT_BOX_LOG" 2>/dev/null || true
     LOG_TARGETS+=("$CURRENT_BOX_LOG")
   fi
 }
 
 log_write() {
-  local LOG_TARGETS=()
+  local LOG_TARGETS=() msg
   collect_log_targets
   [ ${#LOG_TARGETS[@]} -eq 0 ] && return 0
-  printf '%s\n' "$*" | tee -a "${LOG_TARGETS[@]}" >/dev/null 2>&1 || true
+  msg=$(printf '%s' "$*" | sed -E 's/((-e|--env)[= ][A-Za-z_][A-Za-z0-9_]*=)[^ ]+/\1[REDACTED]/g')
+  printf '%s\n' "$msg" | tee -a "${LOG_TARGETS[@]}" >/dev/null 2>&1 || true
 }
 
 active_log_path() {
@@ -124,6 +207,7 @@ print_diag_log_hint() {
 
 get_box_home() {
   local name="${1:-}"
+  validate_box_name "$name" || return 1
   if [ "$name" = "agy-box" ] && [ -d "${HOME:-}/.config/agy-box/home" ]; then
     echo "${HOME:-}/.config/agy-box/home"
   else
@@ -147,7 +231,7 @@ write_box_meta() {
 
 read_box_meta_field() {
   local box="$1" key="$2" h
-  h=$(get_box_home "$box")
+  h=$(get_box_home "$box") || return 1
   if [ -r "$h/.agy-box-meta" ]; then
     sed -n "s/^${key}=\"\(.*\)\"$/\1/p" "$h/.agy-box-meta" 2>/dev/null | head -n1
   elif command -v podman >/dev/null 2>&1 && podman unshare test -r "$h/.agy-box-meta" 2>/dev/null; then
@@ -159,13 +243,21 @@ load_resource_limits() {
   local conf="${HOME:-}/.config/agy-box/limits.conf"
   cpu_limit=""
   memory_limit=""
-  if [[ -f "$conf" ]]; then
+  if [[ -f "$conf" && ! -L "$conf" ]]; then
     while IFS= read -r line || [[ -n "$line" ]]; do
       line=$(echo "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/#.*//')
       [[ -z "$line" ]] && continue
       if [[ "$line" =~ ^CPU_LIMIT=(.*)$ ]]; then cpu_limit="${BASH_REMATCH[1]//[\"\']/}"; fi
       if [[ "$line" =~ ^MEMORY_LIMIT=(.*)$ ]]; then memory_limit="${BASH_REMATCH[1]//[\"\']/}"; fi
     done < "$conf"
+  fi
+  if [[ -n "$cpu_limit" && ! "$cpu_limit" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    ui_error "❌ Error: Invalid CPU_LIMIT '$cpu_limit' in limits.conf."
+    return 1
+  fi
+  if [[ -n "$memory_limit" && ! "$memory_limit" =~ ^[0-9]+[bBkKmMgG]?$ ]]; then
+    ui_error "❌ Error: Invalid MEMORY_LIMIT '$memory_limit' in limits.conf."
+    return 1
   fi
 }
 
@@ -189,29 +281,18 @@ is_loopback_bind() {
 }
 
 write_config_file() {
-  cat <<EOF > "$1"
-# ==============================================================================
+  (umask 077 && cat <<EOF > "$1"
 # agy-box User Configuration
-# ==============================================================================
-# Container runtime engine ("podman" or "docker")
 AGY_CONTAINER_MANAGER="$2"
 AGY_CONTAINER_ENGINE="$2"
-
-# Default workspace mode for new boxes ("sandbox" or "workstation")
 AGY_DEFAULT_MODE="$3"
-
-# Keyring credential mode ("isolated" default for sandbox, "host" for workstation)
 AGY_KEYRING_MODE="$4"
-
-# Host profile seeding ("true" to mount ~/.gitconfig, ~/.ssh, ~/.config/gcloud read-only)
 AGY_PROFILE_SEEDING="$5"
-
-# Forward host SSH agent socket in workstation mode ("true" or "false"; requires AGY_PROFILE_SEEDING="true")
 AGY_FORWARD_SSH_AGENT="$6"
-
-# Host bind address for noVNC VDI ("127.0.0.1" loopback-only default; "0.0.0.0" exposes unauthenticated VDI)
 AGY_VDI_BIND="$7"
 EOF
+  )
+  chmod 0600 "$1" 2>/dev/null || true
 }
 
 init_defaults() {
@@ -224,7 +305,7 @@ init_defaults() {
   [ -f "$config_file" ] && return 0
 
   local default_runtime="podman"
-  if [ -n "${DBX_CONTAINER_MANAGER:-}" ] && command -v "$DBX_CONTAINER_MANAGER" >/dev/null 2>&1; then
+  if [ -n "${DBX_CONTAINER_MANAGER:-}" ] && is_allowed_runtime "$DBX_CONTAINER_MANAGER" && command -v "$DBX_CONTAINER_MANAGER" >/dev/null 2>&1; then
     default_runtime="$DBX_CONTAINER_MANAGER"
   elif command -v podman >/dev/null 2>&1; then
     default_runtime="podman"
@@ -241,14 +322,27 @@ init_defaults() {
 
 load_config() {
   [ -z "${HOME:-}" ] && return 0
-  local config_file cfg_mode="" legacy_primary=""
+  local config_file cfg_mode="" legacy_primary="" perm=""
   config_file=$(get_config_file)
 
+  if [ -L "$config_file" ]; then
+    ui_error "❌ Error: Refusing symlinked config file: $config_file"
+    return 1
+  fi
   if [ ! -f "$config_file" ]; then
     init_defaults "silent"
   fi
 
   if [ -f "$config_file" ]; then
+    perm=$(stat -c '%a' "$config_file" 2>/dev/null || echo "")
+    if [ -n "$perm" ]; then
+      case "${perm: -1}" in
+        2|3|6|7)
+          ui_error "❌ Error: Refusing world-writable config file ($perm): $config_file"
+          return 1
+          ;;
+      esac
+    fi
     while IFS='=' read -r key val || [ -n "$key" ]; do
       key=$(echo "$key" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
       [[ -z "$key" || "$key" =~ ^# ]] && continue
@@ -283,6 +377,14 @@ load_config() {
   esac
 
   : "${AGY_CONTAINER_MANAGER:=podman}"
+  if ! is_allowed_runtime "$AGY_CONTAINER_MANAGER"; then
+    ui_error "❌ Error: Invalid AGY_CONTAINER_MANAGER '$AGY_CONTAINER_MANAGER' (expected 'podman' or 'docker')."
+    return 1
+  fi
+  if [ -n "${DBX_CONTAINER_MANAGER:-}" ] && ! is_allowed_runtime "$DBX_CONTAINER_MANAGER"; then
+    ui_error "❌ Error: Invalid DBX_CONTAINER_MANAGER '$DBX_CONTAINER_MANAGER' (expected 'podman' or 'docker')."
+    return 1
+  fi
   : "${AGY_CONTAINER_ENGINE:=$AGY_CONTAINER_MANAGER}"
   if [ -z "${AGY_KEYRING_MODE:-}" ]; then
     if [ "$AGY_DEFAULT_MODE" = "workstation" ]; then
@@ -290,12 +392,15 @@ load_config() {
     else
       AGY_KEYRING_MODE="isolated"
     fi
+  elif [ "$AGY_KEYRING_MODE" != "isolated" ] && [ "$AGY_KEYRING_MODE" != "host" ]; then
+    ui_error "❌ Error: Invalid AGY_KEYRING_MODE '$AGY_KEYRING_MODE' (expected 'isolated' or 'host')."
+    return 1
   fi
   : "${AGY_PROFILE_SEEDING:=false}"
   : "${AGY_FORWARD_SSH_AGENT:=false}"
   : "${AGY_VDI_BIND:=127.0.0.1}"
 
-  if [ -z "${DBX_CONTAINER_MANAGER:-}" ] && [ -n "${AGY_CONTAINER_MANAGER:-}" ] && command -v "$AGY_CONTAINER_MANAGER" >/dev/null 2>&1; then
+  if [ -z "${DBX_CONTAINER_MANAGER:-}" ] && is_allowed_runtime "$AGY_CONTAINER_MANAGER" && command -v "$AGY_CONTAINER_MANAGER" >/dev/null 2>&1; then
     export DBX_CONTAINER_MANAGER="$AGY_CONTAINER_MANAGER"
   fi
 }
@@ -314,9 +419,9 @@ get_os_name() {
 probe_host_capabilities() {
   local mode=${1:-}
   load_config
-  if [ -n "${DBX_CONTAINER_MANAGER:-}" ] && command -v "$DBX_CONTAINER_MANAGER" >/dev/null 2>&1; then
+  if [ -n "${DBX_CONTAINER_MANAGER:-}" ] && is_allowed_runtime "$DBX_CONTAINER_MANAGER" && command -v "$DBX_CONTAINER_MANAGER" >/dev/null 2>&1; then
     export DBX_CONTAINER_MANAGER
-  elif [ -n "${AGY_CONTAINER_MANAGER:-}" ] && command -v "$AGY_CONTAINER_MANAGER" >/dev/null 2>&1; then
+  elif [ -n "${AGY_CONTAINER_MANAGER:-}" ] && is_allowed_runtime "$AGY_CONTAINER_MANAGER" && command -v "$AGY_CONTAINER_MANAGER" >/dev/null 2>&1; then
     export DBX_CONTAINER_MANAGER="$AGY_CONTAINER_MANAGER"
   elif command -v podman >/dev/null 2>&1; then
     export DBX_CONTAINER_MANAGER="podman"
@@ -378,10 +483,10 @@ require_distrobox() {
 }
 
 detect_runtime() {
-  load_config
-  if [ -n "${DBX_CONTAINER_MANAGER:-}" ] && command -v "$DBX_CONTAINER_MANAGER" >/dev/null 2>&1; then
+  load_config || return 1
+  if [ -n "${DBX_CONTAINER_MANAGER:-}" ] && is_allowed_runtime "$DBX_CONTAINER_MANAGER" && command -v "$DBX_CONTAINER_MANAGER" >/dev/null 2>&1; then
     echo "$DBX_CONTAINER_MANAGER"
-  elif [ -n "${AGY_CONTAINER_MANAGER:-}" ] && command -v "$AGY_CONTAINER_MANAGER" >/dev/null 2>&1; then
+  elif [ -n "${AGY_CONTAINER_MANAGER:-}" ] && is_allowed_runtime "$AGY_CONTAINER_MANAGER" && command -v "$AGY_CONTAINER_MANAGER" >/dev/null 2>&1; then
     echo "$AGY_CONTAINER_MANAGER"
   elif command -v podman >/dev/null 2>&1; then
     echo "podman"
@@ -430,7 +535,7 @@ get_box_manager() {
       echo "$runtime"
       return 0
     fi
-    if command -v distrobox >/dev/null 2>&1 && distrobox list --no-color 2>/dev/null | awk -F'|' 'NR>1 {gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2}' | grep -qxF "$target_name"; then
+    if command -v distrobox >/dev/null 2>&1 && distrobox list --no-color 2>/dev/null | awk -F'|' 'NR>1 {gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2}' | grep -qxF -- "$target_name"; then
       echo "distrobox"
       return 0
     fi
@@ -619,16 +724,20 @@ calculate_box_port_offset() {
 purge_box_home() {
   local target_dir="$1"
   [ -z "$target_dir" ] && return 0
+  if ! _is_safe_box_home "$target_dir"; then
+    ui_error "❌ Error: Refusing to purge path outside ~/.config/agy-box/homes/: $target_dir"
+    return 1
+  fi
   [ ! -d "$target_dir" ] && return 0
 
-  if rm -rf "$target_dir" 2>/dev/null; then
+  if rm -rf -- "$target_dir" 2>/dev/null; then
     return 0
   fi
 
   local runtime
   runtime=$(get_runtime 2>/dev/null || echo "podman")
   if [ "$runtime" = "podman" ] && command -v podman >/dev/null 2>&1; then
-    run_logged_silent podman unshare rm -rf "$target_dir" || rm -rf "$target_dir"
+    run_logged_silent podman unshare rm -rf -- "$target_dir" || rm -rf -- "$target_dir"
   fi
 }
 
@@ -721,6 +830,8 @@ resolve_target_box() {
     fi
   fi
 
+  validate_box_name "$selector" || return 1
+
   if check_container_exists "$selector"; then
     echo "$selector"
     return 0
@@ -802,6 +913,7 @@ run_step() {
   if command -v gum &>/dev/null && [ -t 1 ] && [ -t 0 ] && [ "${AGY_NONINTERACTIVE:-0}" != "1" ]; then
     local log_file
     log_file=$(mktemp)
+    _AGY_TMPS+=("$log_file")
     # shellcheck disable=SC2016
     gum spin --spinner dot --title "$title" -- bash -c 'log="$1"; shift; "$@" >"$log" 2>&1' _ "$log_file" "$@" || rc=$?
     if [ ${#LOG_TARGETS[@]} -gt 0 ] && [ -s "$log_file" ]; then
@@ -833,6 +945,7 @@ run_logged_quiet_stdout() {
   collect_log_targets
   log_write "[$(log_ts)] [CMD] $cmd_str"
   err_file=$(mktemp "${TMPDIR:-/tmp}/agy-err.XXXXXX" 2>/dev/null || echo "")
+  [ -n "$err_file" ] && _AGY_TMPS+=("$err_file")
   local had_e=false
   [[ "$-" == *e* ]] && had_e=true
   set +e
@@ -892,8 +1005,9 @@ run_step_live() {
       local pty_log pty_cmd
       pty_log=$(mktemp "${TMPDIR:-/tmp}/agy-pty.XXXXXX" 2>/dev/null || echo "")
       if [ -n "$pty_log" ]; then
+        _AGY_TMPS+=("$pty_log")
         pty_cmd=$(_shell_quote_cmd "$@")
-        script -qefc "$pty_cmd" "$pty_log"
+        SHELL=/bin/sh script -qefc "$pty_cmd" "$pty_log"
         rc=$?
         if [ -s "$pty_log" ]; then
           LC_ALL=C sed -E $'s/\x1b\\[[0-9;?]*[ -/]*[@-~]//g; s/\x1b\\][^\x07]*(\x07|\x1b\\\\)//g; s/\r+$//; s/.*\r//; s/\x08//g' "$pty_log" | tee -a "${LOG_TARGETS[@]}" >/dev/null 2>&1 || true
@@ -1152,34 +1266,13 @@ cmd_install_official() {
       --rename)
         reject_rename_error
         ;;
-      -n|--name)
-        explicit_name="$2"
-        shift 2
-        ;;
-      -i|--image)
-        target_image="$2"
-        shift 2
-        ;;
-      --home)
-        custom_home="$2"
-        shift 2
-        ;;
-      --mode|-m)
-        custom_mode="$2"
-        shift 2
-        ;;
-      --engine)
-        custom_engine="$2"
-        shift 2
-        ;;
-      --channel)
-        channel="$2"
-        shift 2
-        ;;
-      --branch)
-        branch="$2"
-        shift 2
-        ;;
+      -n|--name) _need_arg "$1" $#; explicit_name="$2"; shift 2 ;;
+      -i|--image) _need_arg "$1" $#; target_image="$2"; shift 2 ;;
+      --home) _need_arg "$1" $#; custom_home="$2"; shift 2 ;;
+      --mode|-m) _need_arg "$1" $#; custom_mode="$2"; shift 2 ;;
+      --engine) _need_arg "$1" $#; custom_engine="$2"; shift 2 ;;
+      --channel) _need_arg "$1" $#; channel="$2"; shift 2 ;;
+      --branch) _need_arg "$1" $#; branch="$2"; shift 2 ;;
       --seed-ssh)
         seed_ssh=true
         shift
@@ -1253,18 +1346,21 @@ cmd_install_official() {
     [ "$channel" = "dev" ] && branch="dev" || branch="release"
   fi
   branch="${branch//[[:space:]]/_}"
+  _check_branch "$branch" || exit 1
+  _check_engine "$custom_engine" || exit 1
 
   local name_prefix="$BOX_PREFIX"
   [ "$channel" = "dev" ] && name_prefix="$DEV_BOX_PREFIX"
 
   local target_name
   if [ -n "$explicit_name" ]; then
+    validate_box_name "$explicit_name" || exit 1
     target_name="$explicit_name"
   else
     target_name=$(generate_box_name "$name_prefix")
   fi
 
-  set_box_log_context "$target_name"
+  set_box_log_context "$target_name" || exit 1
 
   local runtime
   if [ -n "$custom_engine" ] && [ "$custom_engine" != "distrobox" ]; then
@@ -1310,9 +1406,10 @@ cmd_install_official() {
 
   local isolated_home
   if [ -n "$custom_home" ]; then
+    validate_custom_home "$custom_home" || exit 1
     isolated_home="$custom_home"
   else
-    isolated_home=$(get_box_home "$target_name")
+    isolated_home=$(get_box_home "$target_name") || exit 1
   fi
 
   if [ -d "$isolated_home" ] && [ -n "$(ls -A "$isolated_home" 2>/dev/null)" ]; then
@@ -1383,7 +1480,7 @@ cmd_install_official() {
   fi
 
   local cpu_limit="" memory_limit=""
-  load_resource_limits
+  load_resource_limits || exit 1
 
   local port_offset vdi_port publish_bind
   port_offset=$(calculate_box_port_offset "$target_name")
@@ -1392,10 +1489,7 @@ cmd_install_official() {
   if [ "$expose_vdi" = "true" ]; then
     vdi_bind="0.0.0.0"
   fi
-  if ! is_valid_bind_addr "$vdi_bind"; then
-    ui_error "❌ Error: Invalid VDI bind address '$vdi_bind' (expected IPv4 address such as 127.0.0.1/0.0.0.0, or ::1/::)."
-    exit 1
-  fi
+  _check_bind "$vdi_bind" || exit 1
   publish_bind="$vdi_bind"
   [[ "$publish_bind" == *:* ]] && publish_bind="[${publish_bind}]"
   if ! is_loopback_bind "$vdi_bind"; then
@@ -1420,9 +1514,7 @@ cmd_install_official() {
       exit 1
     fi
 
-    if [ "$runtime" = "podman" ]; then
-      run_logged_silent podman unshare chown -R 9000:9000 "$isolated_home" || true
-    fi
+    _chown_home "$isolated_home" 9000:9000 "$runtime"
 
     local run_flags=(
       "-d"
@@ -1436,7 +1528,7 @@ cmd_install_official() {
       "-p" "${publish_bind}:${vdi_port}:6080"
     )
 
-    if [ "$runtime" = "podman" ]; then
+    if [ "$runtime" = "podman" ] && _is_safe_box_home "$isolated_home"; then
       run_flags+=("-v" "$isolated_home:/home/agyuser:Z")
     else
       run_flags+=("-v" "$isolated_home:/home/agyuser" "-e" "PUID=$(id -u)" "-e" "PGID=$(id -g)")
@@ -1497,7 +1589,11 @@ cmd_install_official() {
       if [ "${AGY_PROFILE_SEEDING:-false}" != "true" ]; then
         ui_warn "⚠️  SSH agent forwarding skipped because AGY_PROFILE_SEEDING=\"false\". Set AGY_PROFILE_SEEDING=\"true\" to allow forwarding."
       elif [[ -n "${SSH_AUTH_SOCK:-}" && -S "$SSH_AUTH_SOCK" ]]; then
-        dbx_flags+=("--additional-flags" "-v $SSH_AUTH_SOCK:/run/ssh-agent -e SSH_AUTH_SOCK=/run/ssh-agent")
+        if [[ "$SSH_AUTH_SOCK" =~ ^/[A-Za-z0-9._/@+-]+$ ]]; then
+          dbx_flags+=("--additional-flags" "-v $SSH_AUTH_SOCK:/run/ssh-agent -e SSH_AUTH_SOCK=/run/ssh-agent")
+        else
+          ui_warn "⚠️  SSH agent forwarding skipped due to unsafe characters in SSH_AUTH_SOCK."
+        fi
       fi
     fi
     [ "$systemd" = "true" ] && dbx_flags+=("--init")
@@ -1528,9 +1624,7 @@ cmd_install_official() {
       exit 1
     fi
 
-    if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ]; then
-      run_logged_silent podman unshare chown -R 0:0 "$isolated_home" || true
-    fi
+    _chown_home "$isolated_home" 0:0 "$runtime"
 
     if ! run_step_live "[3/4] Initializing '$target_name' container & CLI integration (first boot takes ~15-45s)..." \
       distrobox enter "$target_name" -- true; then
@@ -1538,9 +1632,7 @@ cmd_install_official() {
       exit 1
     fi
 
-    if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ]; then
-      run_logged_silent podman unshare chown -R 0:0 "$isolated_home" || true
-    fi
+    _chown_home "$isolated_home" 0:0 "$runtime"
 
     install_toolchain_in_box "$target_name" || true
   fi
@@ -1560,23 +1652,10 @@ cmd_build_dev() {
       --rename)
         reject_rename_error
         ;;
-      -n|--name)
-        explicit_name="$2"
-        shift 2
-        ;;
-      --channel)
-        explicit_channel="$2"
-        shift 2
-        ;;
-      --mode|-m)
-        fwd_args+=("--mode" "$2")
-        shift 2
-        ;;
-      --engine)
-        custom_engine="$2"
-        fwd_args+=("--engine" "$2")
-        shift 2
-        ;;
+      -n|--name) _need_arg "$1" $#; explicit_name="$2"; shift 2 ;;
+      --channel) _need_arg "$1" $#; explicit_channel="$2"; shift 2 ;;
+      --mode|-m) _need_arg "$1" $#; fwd_args+=("--mode" "$2"); shift 2 ;;
+      --engine) _need_arg "$1" $#; custom_engine="$2"; fwd_args+=("--engine" "$2"); shift 2 ;;
       --vdi-bind)
         if [ $# -lt 2 ]; then
           ui_error "❌ Error: --vdi-bind requires an IP address argument."
@@ -1605,6 +1684,8 @@ cmd_build_dev() {
 
   local git_branch channel
   git_branch=$(detect_repo_git_ref)
+  _check_branch "$git_branch" || exit 1
+  _check_engine "$custom_engine" || exit 1
   channel=$(detect_repo_channel "$git_branch" "$explicit_channel")
 
   local name_prefix="$BOX_PREFIX"
@@ -1612,12 +1693,13 @@ cmd_build_dev() {
 
   local target_name
   if [ -n "$explicit_name" ]; then
+    validate_box_name "$explicit_name" || exit 1
     target_name="$explicit_name"
   else
     target_name=$(generate_box_name "$name_prefix")
   fi
 
-  set_box_log_context "$target_name"
+  set_box_log_context "$target_name" || exit 1
 
   local runtime
   if [ -n "$custom_engine" ] && [ "$custom_engine" != "distrobox" ]; then
@@ -1638,7 +1720,10 @@ cmd_build_dev() {
 
 # --- VDI Desktop Management ---
 _vdi_cleanup_sh() {
-  local mode="${1:-stop}"
+  local mode="${1:-stop}" disp="${2:-99}" rm_locks=""
+  if [[ "$disp" =~ ^[0-9]+$ ]] && [ "$disp" -ge 10 ]; then
+    rm_locks="rm -f /tmp/.X${disp}-lock /tmp/.X11-unix/X${disp}"
+  fi
   # shellcheck disable=SC2016
   local common='
 vdi_pat="^((/usr/bin/|/bin/)?bash )?/usr/local/bin/agy-vdi( |$)"
@@ -1658,10 +1743,10 @@ kill_pat() {
 '
   if [ "$mode" = "kill" ]; then
     # shellcheck disable=SC2016
-    printf '%s\nkill_pat KILL "$vdi_pat" 0\nkill_pat KILL "$proc_pat" 1\nrm -f /tmp/.X*-lock /tmp/.X11-unix/X*\n' "$common"
+    printf '%s\nkill_pat KILL "$vdi_pat" 0\nkill_pat KILL "$proc_pat" 1\n%s\n' "$common" "$rm_locks"
   else
     # shellcheck disable=SC2016
-    printf '%s\nkill_pat TERM "$vdi_pat" 0\nkill_pat TERM "$proc_pat" 1\nsleep 0.5\nkill_pat KILL "$proc_pat" 1\nrm -f /tmp/.X*-lock /tmp/.X11-unix/X*\n' "$common"
+    printf '%s\nkill_pat TERM "$vdi_pat" 0\nkill_pat TERM "$proc_pat" 1\nsleep 0.5\nkill_pat KILL "$proc_pat" 1\n%s\n' "$common" "$rm_locks"
   fi
 }
 
@@ -1669,25 +1754,40 @@ is_vdi_running() {
   local name=$1
   local runtime
   runtime=$(get_runtime 2>/dev/null || echo "podman")
-  "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF "$name" || return 1
+  "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF -- "$name" || return 1
   "$runtime" exec --user 0 "$name" pgrep -f '^(/usr/bin/)?Xvfb :' >/dev/null 2>&1 || return 1
   "$runtime" exec --user 0 "$name" pgrep -f '^(/usr/bin/)?x11vnc ' >/dev/null 2>&1 || return 1
   "$runtime" exec --user 0 "$name" pgrep -f '^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ ' >/dev/null 2>&1
 }
 
 vdi_ws_ready() {
-  local p="$1" hdr
-  curl -fsS --max-time 2 "http://127.0.0.1:${p}/vnc.html" >/dev/null 2>&1 || return 1
-  hdr=$(curl -sSi --max-time 1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Sec-WebSocket-Version: 13" "http://127.0.0.1:${p}/websockify" 2>/dev/null || true)
+  local p="$1" h hdr
+  h=$(_vdi_url_host "${2:-127.0.0.1}")
+  curl -fsS --max-time 2 "http://${h}:${p}/vnc.html" >/dev/null 2>&1 || return 1
+  hdr=$(curl -sSi --max-time 1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Sec-WebSocket-Version: 13" "http://${h}:${p}/websockify" 2>/dev/null || true)
   [[ "$hdr" == *"101 Switching Protocols"* ]]
 }
 
+_cat_box_vdi_log() {
+  local name="$1" mgr="$2" iso_home="$3" rt="$4"
+  if [ "$mgr" = "distrobox" ]; then
+    # shellcheck disable=SC2016
+    "$rt" exec --user "$(id -u):$(id -g)" "$name" sh -c 'cat "$1/.local/state/agy-box/vdi.log" 2>/dev/null' _ "$iso_home"
+  else
+    "$rt" exec -u agyuser "$name" cat /home/agyuser/.local/state/agy-box/vdi.log 2>/dev/null
+  fi
+}
+
 stop_vdi_session() {
-  local name=$1
-  local runtime
+  local name=$1 vport="${2:-}" runtime disp=99
+  validate_box_name "$name" || return 1
   runtime=$(get_runtime 2>/dev/null || echo "podman")
-  set_box_log_context "$name"
-  run_logged_silent "$runtime" exec --user 0 "$name" sh -c "$(_vdi_cleanup_sh stop)" || true
+  [ -z "$vport" ] && vport=$((6080 + $(calculate_box_port_offset "$name")))
+  if [[ "$vport" =~ ^[0-9]+$ ]]; then
+    disp=$((99 + 10#$vport - 6080))
+  fi
+  set_box_log_context "$name" || return 1
+  run_logged_silent "$runtime" exec --user 0 "$name" sh -c "$(_vdi_cleanup_sh stop "$disp")" || true
   if ! is_vdi_running "$name"; then
     ui_ok "✓ VDI session for '$name' stopped cleanly."
   else
@@ -1709,10 +1809,12 @@ read_box_state_log() {
 vdi_control_panel() {
   local target_name=$1
   local vdi_port=$2
-  local isolated_home runtime
-  isolated_home=$(get_box_home "$target_name")
+  local url_host="${3:-127.0.0.1}"
+  local isolated_home runtime mgr
+  isolated_home=$(get_box_home "$target_name") || return 1
   runtime=$(get_runtime 2>/dev/null || echo "podman")
-  local url="http://127.0.0.1:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
+  mgr=$(get_box_manager "$target_name")
+  local url="http://${url_host}:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
   while true; do
     echo ""
     if is_vdi_running "$target_name"; then
@@ -1753,12 +1855,12 @@ vdi_control_panel() {
       "📜 View VDI Log")
         echo -e "${CYAN}=== VDI Log for '$target_name' ===${NC}"
         if ! read_box_state_log 120 "$isolated_home/.local/state/agy-box/vdi.log"; then
-          "$runtime" exec --user 0 "$target_name" cat /tmp/agy-vdi.log 2>/dev/null || echo "(no log found)"
+          _cat_box_vdi_log "$target_name" "$mgr" "$isolated_home" "$runtime" || echo "(no log found)"
         fi
         echo -e "${CYAN}=================================${NC}"
         ;;
       "⏹️  End VDI Session")
-        stop_vdi_session "$target_name"
+        stop_vdi_session "$target_name" "$vdi_port"
         break
         ;;
       *)
@@ -1805,15 +1907,8 @@ cmd_desktop() {
         custom_bind="$2"
         shift 2
         ;;
-      -p|--port)
-        custom_port="$2"
-        vdi_args+=("-p" "$2")
-        shift 2
-        ;;
-      -r|--resolution)
-        vdi_args+=("-r" "$2")
-        shift 2
-        ;;
+      -p|--port) _need_arg "$1" $#; custom_port="$2"; vdi_args+=("-p" "$2"); shift 2 ;;
+      -r|--resolution) _need_arg "$1" $#; vdi_args+=("-r" "$2"); shift 2 ;;
       -*)
         vdi_args+=("$1")
         shift
@@ -1831,7 +1926,7 @@ cmd_desktop() {
 
   local target_name
   target_name=$(resolve_target_box "$selector") || exit 1
-  set_box_log_context "$target_name"
+  set_box_log_context "$target_name" || exit 1
 
   local vdi_port=6080
   if [ -n "$custom_port" ]; then
@@ -1839,16 +1934,31 @@ cmd_desktop() {
   else
     vdi_port=$((6080 + $(calculate_box_port_offset "$target_name")))
   fi
+  if [[ ! "$vdi_port" =~ ^[0-9]+$ ]] || (( 10#$vdi_port < 1024 || 10#$vdi_port > 65535 )); then
+    ui_error "❌ Error: Invalid VDI port '$vdi_port' (expected integer 1024..65535)."
+    return 1
+  fi
+  vdi_port=$((10#$vdi_port))
+  local vdi_disp=$((99 + vdi_port - 6080))
+  if (( vdi_disp < 10 )); then
+    ui_error "❌ Error: Derived display :${vdi_disp} out of safe range for port ${vdi_port}."
+    return 1
+  fi
 
   if [ "$stop_action" = "true" ]; then
-    stop_vdi_session "$target_name"
+    stop_vdi_session "$target_name" "$vdi_port"
     return 0
   fi
+
+  local eff_bind="${custom_bind:-${AGY_VDI_BIND:-127.0.0.1}}"
+  [ "$expose_vdi" = "true" ] && eff_bind="0.0.0.0"
+  local url_host
+  url_host=$(_vdi_url_host "$eff_bind")
 
   if [ "$status_action" = "true" ]; then
     if is_vdi_running "$target_name"; then
       echo "🟢 VDI is running for '$target_name' on port $vdi_port"
-      echo "URL: http://127.0.0.1:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
+      echo "URL: http://${url_host}:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
     else
       echo "⚪ VDI is stopped for '$target_name'"
     fi
@@ -1856,19 +1966,19 @@ cmd_desktop() {
   fi
 
   local isolated_home runtime mgr
-  isolated_home=$(get_box_home "$target_name")
+  isolated_home=$(get_box_home "$target_name") || exit 1
   runtime=$(get_runtime 2>/dev/null || echo "podman")
   mgr=$(get_box_manager "$target_name")
 
   local already_active=false
-  if is_vdi_running "$target_name" && vdi_ws_ready "$vdi_port"; then
+  if is_vdi_running "$target_name" && vdi_ws_ready "$vdi_port" "$eff_bind"; then
     already_active=true
   fi
 
   if [ "$already_active" = "true" ]; then
     ui_ok "VDI session for '$target_name' is already active on port $vdi_port."
   else
-    run_logged_silent "$runtime" exec --user 0 "$target_name" sh -c "$(_vdi_cleanup_sh kill)" || true
+    run_logged_silent "$runtime" exec --user 0 "$target_name" sh -c "$(_vdi_cleanup_sh kill "$vdi_disp")" || true
 
     local clean_vdi_args=()
     for ((i=0; i<${#vdi_args[@]}; i++)); do
@@ -1880,14 +1990,12 @@ cmd_desktop() {
     done
 
     # shellcheck disable=SC2016
-    local vdi_launch_cmd='mkdir -p "$HOME/.local/state/agy-box" && : >"$HOME/.local/state/agy-box/vdi.log" && ln -sf "$HOME/.local/state/agy-box/vdi.log" /tmp/agy-vdi.log && exec /usr/local/bin/agy-vdi "$@" >>"$HOME/.local/state/agy-box/vdi.log" 2>&1'
+    local vdi_launch_cmd='(umask 077 && mkdir -p "$HOME/.local/state/agy-box" && : >"$HOME/.local/state/agy-box/vdi.log") && exec /usr/local/bin/agy-vdi "$@" >>"$HOME/.local/state/agy-box/vdi.log" 2>&1'
 
     if [ "$mgr" = "distrobox" ]; then
       ensure_distrobox_ready "$target_name" || return 1
 
-      if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ]; then
-        run_logged_silent podman unshare chown -R 0:0 "$isolated_home" || true
-      fi
+      _chown_home "$isolated_home" 0:0 "$runtime"
 
       if [ -z "$custom_port" ]; then
         while ss -tlnH 2>/dev/null | awk '{print $4}' | grep -Eq "(^|:)${vdi_port}$"; do
@@ -1898,24 +2006,26 @@ cmd_desktop() {
 
       local ws_bind="${custom_bind:-${AGY_VDI_BIND:-127.0.0.1}}"
       [ "$expose_vdi" = "true" ] && ws_bind="0.0.0.0"
-      if ! is_valid_bind_addr "$ws_bind"; then
-        ui_error "❌ Error: Invalid VDI bind address '$ws_bind' (expected IPv4 address such as 127.0.0.1/0.0.0.0, or ::1/::)."
-        return 1
-      fi
+      _check_bind "$ws_bind" || return 1
+      eff_bind="$ws_bind"
+      url_host=$(_vdi_url_host "$eff_bind")
       if ! is_loopback_bind "$ws_bind"; then
         ui_warn "⚠️  Exposing unauthenticated noVNC VDI on ${ws_bind}:${vdi_port}! Ensure you are on a trusted network or use an SSH tunnel."
       fi
 
-      local env_flags=(-e HOME="$isolated_home" -e USER="$(id -un 2>/dev/null || echo "${USER:-}")" -e DISTROBOX_HOST_HOME="$HOME" -e AGY_KEYRING_MODE="${AGY_KEYRING_MODE:-host}")
-      if [ "${AGY_KEYRING_MODE:-host}" != "isolated" ]; then
+      local km="${AGY_KEYRING_MODE:-host}"
+      if [ "$km" != "isolated" ] && [ "$km" != "host" ]; then
+        ui_error "❌ Error: Invalid AGY_KEYRING_MODE '$km' (expected 'isolated' or 'host')."
+        return 1
+      fi
+      local env_flags=(-e HOME="$isolated_home" -e USER="$(id -un 2>/dev/null || echo "${USER:-}")" -e DISTROBOX_HOST_HOME="$HOME" -e AGY_KEYRING_MODE="$km")
+      if [ "$km" = "host" ]; then
         [ -n "${XDG_RUNTIME_DIR:-}" ] && env_flags+=(-e XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR")
         [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && env_flags+=(-e DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS")
         [ -n "${GNOME_KEYRING_CONTROL:-}" ] && env_flags+=(-e GNOME_KEYRING_CONTROL="$GNOME_KEYRING_CONTROL")
-        if [ "${AGY_FORWARD_SSH_AGENT:-false}" = "true" ] && [ "${AGY_PROFILE_SEEDING:-false}" = "true" ] && [ -n "${SSH_AUTH_SOCK:-}" ]; then
-          if [ -e /run/ssh-agent ] || "$runtime" exec "$target_name" test -e /run/ssh-agent 2>/dev/null; then
+        if [ "${AGY_FORWARD_SSH_AGENT:-false}" = "true" ] && [ "${AGY_PROFILE_SEEDING:-false}" = "true" ]; then
+          if "$runtime" exec "$target_name" test -e /run/ssh-agent 2>/dev/null; then
             env_flags+=(-e SSH_AUTH_SOCK="/run/ssh-agent")
-          else
-            env_flags+=(-e SSH_AUTH_SOCK="$SSH_AUTH_SOCK")
           fi
         fi
       fi
@@ -1927,14 +2037,17 @@ cmd_desktop() {
       if [ "$expose_vdi" = "true" ]; then
         ui_warn "⚠️  Host port publishing for sandbox '$target_name' was fixed at creation time; recreate with 'install --expose-vdi' or use an SSH tunnel."
       fi
-      if ! is_valid_bind_addr "$sb_bind"; then
-        ui_error "❌ Error: Invalid VDI bind address '$sb_bind' (expected IPv4 address such as 127.0.0.1/0.0.0.0, or ::1/::)."
-        return 1
+      _check_bind "$sb_bind" || return 1
+      if [ -n "$custom_bind" ] && is_loopback_bind "$custom_bind"; then
+        ui_warn "⚠️  Ignoring -b $custom_bind in sandbox mode (loopback bind inside container breaks host port forwarding); keeping 0.0.0.0."
+        sb_bind="0.0.0.0"
       fi
-      if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ]; then
+      eff_bind="$sb_bind"
+      url_host=$(_vdi_url_host "$eff_bind")
+      if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ] && _is_safe_box_home "$isolated_home"; then
         run_logged_silent podman unshare chown -R 9000:9000 "$isolated_home" || true
       fi
-      if ! "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF "$target_name"; then
+      if ! "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF -- "$target_name"; then
         run_step "Starting container '$target_name'..." "$runtime" start "$target_name"
       fi
       echo -e "Starting VDI Virtual Desktop inside ${CYAN}$target_name${NC} (Sandbox)..."
@@ -1947,7 +2060,7 @@ cmd_desktop() {
     local vdi_timeout="${AGY_VDI_TIMEOUT:-20}"
     while true; do
       if is_vdi_running "$target_name"; then
-        if [ -n "${BATS_VERSION:-}" ] || [ -n "${BATS_TEST_FILENAME:-}" ] || vdi_ws_ready "$vdi_port"; then
+        if [ -n "${BATS_VERSION:-}" ] || [ -n "${BATS_TEST_FILENAME:-}" ] || vdi_ws_ready "$vdi_port" "$eff_bind"; then
           vdi_ready=true
           break
         fi
@@ -1966,14 +2079,14 @@ cmd_desktop() {
     if [ "$vdi_ready" != "true" ]; then
       ui_error "❌ Error: VDI failed to start:"
       if ! read_box_state_log 80 "$isolated_home/.local/state/agy-box/vdi.log" >&2; then
-        "$runtime" exec --user 0 "$target_name" cat /tmp/agy-vdi.log 2>/dev/null >&2 || true
+        _cat_box_vdi_log "$target_name" "$mgr" "$isolated_home" "$runtime" >&2 || true
       fi
       print_diag_log_hint
       return 1
     fi
   fi
 
-  local desktop_url="http://127.0.0.1:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
+  local desktop_url="http://${url_host}:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
   echo -e "VDI Desktop is accessible at: ${GREEN}${desktop_url}${NC}"
 
   if [ "$detach" = "true" ] || [ ! -t 0 ] || [ ! -t 1 ]; then
@@ -1984,7 +2097,7 @@ cmd_desktop() {
     xdg-open "$desktop_url" >/dev/null 2>&1 || true
   fi
 
-  vdi_control_panel "$target_name" "$vdi_port"
+  vdi_control_panel "$target_name" "$vdi_port" "$url_host"
 }
 
 # --- Enter, Update & Clean ---
@@ -2005,34 +2118,32 @@ cmd_enter() {
 
   local target_name
   target_name=$(resolve_target_box "$selector") || exit 1
-  set_box_log_context "$target_name"
+  set_box_log_context "$target_name" || exit 1
 
   local isolated_home runtime mgr
-  isolated_home=$(get_box_home "$target_name")
+  isolated_home=$(get_box_home "$target_name") || exit 1
   runtime=$(get_runtime)
   mgr=$(get_box_manager "$target_name")
 
   if [ "$mgr" = "distrobox" ]; then
     ensure_distrobox_ready "$target_name" || return 1
-    if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ]; then
-      run_logged_silent podman unshare chown -R 0:0 "$isolated_home" || true
-    fi
+    _chown_home "$isolated_home" 0:0 "$runtime"
     if [ ${#enter_args[@]} -gt 0 ] && [ "${enter_args[0]}" != "--" ] && [[ "${enter_args[0]}" != -* ]]; then
       enter_args=("--" "${enter_args[@]}")
     fi
     if [ ${#enter_args[@]} -eq 0 ] || [ -t 1 ]; then
       echo -e "Entering ${CYAN}$target_name${NC} (Workstation)..."
     fi
+    local enter_cmd=(distrobox enter "$target_name")
+    [ "${AGY_KEYRING_MODE:-isolated}" = "isolated" ] && enter_cmd=(env -u DBUS_SESSION_BUS_ADDRESS -u GNOME_KEYRING_CONTROL -u SSH_AUTH_SOCK AGY_KEYRING_MODE=isolated "${enter_cmd[@]}")
     if [ ${#enter_args[@]} -gt 0 ]; then
-      run_logged_tty distrobox enter "$target_name" "${enter_args[@]}"
+      run_logged_tty "${enter_cmd[@]}" "${enter_args[@]}"
     else
-      run_logged_tty distrobox enter "$target_name"
+      run_logged_tty "${enter_cmd[@]}"
     fi
   else
-    if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ]; then
-      run_logged_silent podman unshare chown -R 9000:9000 "$isolated_home" || true
-    fi
-    if ! "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF "$target_name"; then
+    _chown_home "$isolated_home" 9000:9000 "$runtime"
+    if ! "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF -- "$target_name"; then
       run_step "Starting container '$target_name'..." "$runtime" start "$target_name"
     fi
     if [ ${#enter_args[@]} -gt 0 ] && [ "${enter_args[0]}" = "--" ]; then
@@ -2066,19 +2177,15 @@ cmd_update_toolchain() {
 
   if [ "$mgr" = "distrobox" ]; then
     ensure_distrobox_ready "$target_name" || return 1
-    if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ]; then
-      run_logged_silent podman unshare chown -R 0:0 "$isolated_home" || true
-    fi
+    _chown_home "$isolated_home" 0:0 "$runtime"
     if ! run_step "Installing/updating Antigravity toolchain inside '$target_name'..." \
       distrobox enter "$target_name" -- "$TOOLCHAIN_INSTALLER"; then
       ui_error "❌ Error: Failed to install/update the Antigravity toolchain inside '$target_name'."
       exit 1
     fi
   else
-    if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ]; then
-      run_logged_silent podman unshare chown -R 9000:9000 "$isolated_home" || true
-    fi
-    if ! "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF "$target_name"; then
+    _chown_home "$isolated_home" 9000:9000 "$runtime"
+    if ! "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF -- "$target_name"; then
       run_step "Starting container '$target_name'..." "$runtime" start "$target_name"
     fi
     if ! run_step "Installing/updating Antigravity toolchain inside '$target_name'..." \
@@ -2166,13 +2273,11 @@ cmd_update() {
 
   if [ "$mgr" = "distrobox" ]; then
     ensure_distrobox_ready "$target_container" || return 1
-    if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ]; then
-      run_logged_silent podman unshare chown -R 0:0 "$isolated_home" || true
-    fi
-  elif [ "$runtime" = "podman" ] && [ -d "$isolated_home" ]; then
-    run_logged_silent podman unshare chown -R 9000:9000 "$isolated_home" || true
+    _chown_home "$isolated_home" 0:0 "$runtime"
+  else
+    _chown_home "$isolated_home" 9000:9000 "$runtime"
   fi
-  if [ "$mgr" != "distrobox" ] && ! "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF "$target_container"; then
+  if [ "$mgr" != "distrobox" ] && ! "$runtime" ps --format '{{.Names}}' 2>/dev/null | grep -qxF -- "$target_container"; then
     run_step "Starting stopped container '$target_container'..." "$runtime" start "$target_container"
   fi
 
@@ -2388,6 +2493,7 @@ cmd_clean() {
   elif [ "$selector" = "stable" ] || [ "$selector" = "prod" ] || [ "$selector" = "dev" ]; then
     target_name=$(resolve_target_box "$selector") || return 1
   else
+    validate_box_name "$selector" || return 1
     target_name="$selector"
     if ! check_container_exists "$target_name" && [ ! -d "$(get_box_home "$target_name")" ]; then
       if check_container_exists "agy-box-$target_name" || [ -d "$(get_box_home "agy-box-$target_name")" ]; then
@@ -2599,6 +2705,7 @@ cmd_logs() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       -n|--lines)
+        [ $# -lt 2 ] && { ui_error "❌ Error: $1 requires a line count."; return 1; }
         lines="$2"
         shift 2
         ;;
@@ -2699,6 +2806,7 @@ cmd_logs() {
   local target_box=""
   if [ -n "$selector" ]; then
     if [ "$selector" != "stable" ] && [ "$selector" != "prod" ] && [ "$selector" != "dev" ]; then
+      validate_box_name "$selector" || return 1
       if [ -f "$log_dir/${selector}.log" ] || [ -d "$(get_box_home "$selector")" ]; then
         target_box="$selector"
       elif [ -f "$log_dir/agy-box-${selector}.log" ] || [ -d "$(get_box_home "agy-box-$selector")" ]; then
@@ -3248,6 +3356,7 @@ EOF
 if (return 0 2>/dev/null); then
   return 0
 fi
+trap _cleanup_tmps EXIT INT TERM
 
 # --- Main CLI Dispatch ---
 cmd="${1:-}"

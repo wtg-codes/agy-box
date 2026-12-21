@@ -192,20 +192,21 @@ PYEOF
   [ "$status" -eq 0 ]
 }
 
-@test "agy-vdi writes structured vdi.log and creates compat symlink" {
+@test "agy-vdi writes structured vdi.log without /tmp compat symlink (#90)" {
   # Provide a minimal PATH missing Xvfb so agy-vdi logs startup + missing dependency error cleanly
   ln -s "$(command -v bash)" "$MOCK_BIN/bash"
   ln -s "$(command -v date)" "$MOCK_BIN/date"
   ln -s "$(command -v mkdir)" "$MOCK_BIN/mkdir"
   ln -s "$(command -v touch)" "$MOCK_BIN/touch"
-  ln -s "$(command -v ln)" "$MOCK_BIN/ln"
+  ln -s "$(command -v chmod)" "$MOCK_BIN/chmod"
   ln -s "$(command -v rm)" "$MOCK_BIN/rm"
 
   PATH="$MOCK_BIN" AGY_VDI_COMPAT_LOG="$TEST_DIR/agy-vdi.log" \
     run ./rootfs/usr/local/bin/agy-vdi
   [ "$status" -ne 0 ]
   [ -s "$HOME/.local/state/agy-box/vdi.log" ]
-  [ -L "$TEST_DIR/agy-vdi.log" ]
+  [ ! -e "$TEST_DIR/agy-vdi.log" ]
+  [ "$(stat -c '%a' "$HOME/.local/state/agy-box/vdi.log")" = "600" ]
   grep -q "\[agy-vdi\] \[INFO\] Starting VDI session" "$HOME/.local/state/agy-box/vdi.log"
   grep -q "\[agy-vdi\] \[EXIT\] rc=1" "$HOME/.local/state/agy-box/vdi.log"
 }

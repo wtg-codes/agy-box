@@ -12,10 +12,15 @@ set -Eeuo pipefail
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
 
-# Unset Wayland environment to prevent x11vnc and other X11 tools from
-# attempting to connect to a Wayland host display exported by Distrobox
+# Force X11 backends inside VDI so GTK3/Qt/Electron apps render on Xvfb
+# instead of falling back to a host Wayland socket in $XDG_RUNTIME_DIR/wayland-0.
 unset WAYLAND_DISPLAY
-unset XDG_SESSION_TYPE
+export XDG_SESSION_TYPE="x11"
+export GDK_BACKEND="x11"
+export QT_QPA_PLATFORM="xcb"
+export CLUTTER_BACKEND="x11"
+export SDL_VIDEODRIVER="x11"
+export ELECTRON_OZONE_PLATFORM_HINT="x11"
 
 if [[ -z "${HOME:-}" ]]; then
     HOME="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || echo "/tmp")"
@@ -23,6 +28,7 @@ if [[ -z "${HOME:-}" ]]; then
 fi
 
 LOCAL_DBUS_PID=""
+LOCAL_XFCONFD_PID=""
 
 # The Antigravity toolchain (antigravity, agy, adk) is
 # installed per user into ~/.local/bin by agy-install-toolchain. agy-vdi is
@@ -33,27 +39,42 @@ case ":${PATH}:" in
     *) export PATH="${HOME}/.local/bin:${PATH}" ;;
 esac
 
-# Load and export environment variables defined in environment.d
+# Load and export environment variables defined in environment.d (no xargs, allowlisted keys)
 _load_env_dir() {
-    local dir="$1"
-    if [ -d "$dir" ]; then
-        for conf in "$dir"/*.conf; do
-            if [ -f "$conf" ]; then
-                while IFS= read -r line || [ -n "$line" ]; do
-                    # Ignore comments, empty lines, and lines without =
-                    if [[ ! "$line" =~ ^[[:space:]]*# ]] && [[ "$line" =~ = ]]; then
-                        key=$(echo "$line" | cut -d= -f1 | xargs)
-                        val=$(echo "$line" | cut -d= -f2- | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')
-                        export "$key"="$val"
-                    fi
-                done < "$conf"
+    local dir="$1" conf line key val
+    [[ -n "$dir" && -d "$dir" ]] || return 0
+    for conf in "$dir"/*.conf; do
+        [[ -f "$conf" && ! -L "$conf" ]] || continue
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            line="${line%$'\r'}"
+            [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+            [[ "$line" == *=* ]] || continue
+            key="${line%%=*}"
+            val="${line#*=}"
+            key="${key#"${key%%[![:space:]]*}"}"
+            key="${key%"${key##*[![:space:]]}"}"
+            [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+            case "$key" in
+                LD_PRELOAD|LD_LIBRARY_PATH|PATH|BASH_ENV|ENV|IFS|SHELLOPTS|BASHOPTS|PS4) continue ;;
+            esac
+            val="${val#"${val%%[![:space:]]*}"}"
+            val="${val%"${val##*[![:space:]]}"}"
+            if [[ "$val" == \"*\" && ${#val} -ge 2 ]]; then
+                val="${val#\"}"
+                val="${val%\"}"
+            elif [[ "$val" == \'*\' && ${#val} -ge 2 ]]; then
+                val="${val#\'}"
+                val="${val%\'}"
             fi
-        done
-    fi
+            export "${key}=${val}"
+        done < "$conf"
+    done
 }
 
-# Source the host home's environment.d first (Distrobox bind-mounts the host home)
-_load_env_dir "${DISTROBOX_HOST_HOME:+${DISTROBOX_HOST_HOME}/.config/environment.d}"
+# Source host environment.d only when explicitly in host keyring mode (fail-closed)
+if [[ "${AGY_KEYRING_MODE:-host}" == "host" && -n "${DISTROBOX_HOST_HOME:-}" ]]; then
+    _load_env_dir "${DISTROBOX_HOST_HOME}/.config/environment.d"
+fi
 # Then source the container's isolated home environment.d (overrides host values)
 _load_env_dir "${HOME}/.config/environment.d"
 
@@ -73,7 +94,7 @@ NC='\033[0m'
 
 VDI_STATE_DIR="${AGY_BOX_STATE_DIR:-${HOME}/.local/state/agy-box}"
 VDI_LOG_FILE="${VDI_STATE_DIR}/vdi.log"
-VDI_COMPAT_LOG="${AGY_VDI_COMPAT_LOG:-/tmp/agy-vdi.log}"
+CREATED_RUNTIME_DIR=""
 
 vdi_log() {
     local tag="$1"
@@ -170,20 +191,33 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# Initialize container-side structured log file & /tmp/agy-vdi.log symlink
+# Initialize container-side structured log file (mode 0600, no /tmp symlink)
 if [[ "${AGY_LOG_DISABLED:-0}" != "1" ]]; then
-    mkdir -p "$VDI_STATE_DIR" 2>/dev/null || true
-    touch "$VDI_LOG_FILE" 2>/dev/null || true
-    if [[ -f "$VDI_LOG_FILE" ]]; then
-        ln -sf "$VDI_LOG_FILE" "$VDI_COMPAT_LOG" 2>/dev/null || true
-    fi
+    (umask 077 && mkdir -p "$VDI_STATE_DIR" && touch "$VDI_LOG_FILE") 2>/dev/null || true
+    chmod 0600 "$VDI_LOG_FILE" 2>/dev/null || true
 fi
 
+# Strictly validate WEB_PORT (integer 1024..65535) and derived DISPLAY_PORT (>= 10)
+if [[ ! "$WEB_PORT" =~ ^[0-9]+$ ]] || (( 10#$WEB_PORT < 1024 || 10#$WEB_PORT > 65535 )); then
+    echo -e "${RED}[ERROR] Invalid web port '${WEB_PORT}' (expected integer 1024..65535).${NC}" >&2
+    vdi_log "ERROR" "Invalid web port '${WEB_PORT}'; aborting VDI startup"
+    vdi_log "EXIT" "rc=1 invalid web port"
+    exit 1
+fi
+WEB_PORT=$((10#$WEB_PORT))
+
 # Compute port offsets to avoid X11 and VNC collisions when running multiple instances
-if [[ "$WEB_PORT" =~ ^[0-9]+$ ]] && [[ "$WEB_PORT" -ne 6080 ]]; then
+if [[ "$WEB_PORT" -ne 6080 ]]; then
     PORT_OFFSET=$((WEB_PORT - 6080))
     DISPLAY_PORT=$((99 + PORT_OFFSET))
     VNC_PORT=$((5900 + PORT_OFFSET))
+fi
+
+if [[ ! "$DISPLAY_PORT" =~ ^[0-9]+$ ]] || (( DISPLAY_PORT < 10 )) || (( VNC_PORT < 1024 || VNC_PORT > 65535 )); then
+    echo -e "${RED}[ERROR] Derived display :${DISPLAY_PORT} / VNC port ${VNC_PORT} out of safe range (DISPLAY_PORT >= 10, VNC_PORT 1024..65535) for web port ${WEB_PORT}.${NC}" >&2
+    vdi_log "ERROR" "Derived display :${DISPLAY_PORT} / VNC port ${VNC_PORT} out of range for web port ${WEB_PORT}"
+    vdi_log "EXIT" "rc=1 port out of range"
+    exit 1
 fi
 
 # Validate and extract width and height
@@ -229,13 +263,23 @@ cleanup() {
         kill -9 $jobs_to_kill 2>/dev/null || true
     fi
 
+    if [[ -n "${LOCAL_XFCONFD_PID:-}" ]]; then
+        kill "$LOCAL_XFCONFD_PID" 2>/dev/null || true
+    fi
+
     if [[ -n "${LOCAL_DBUS_PID:-}" ]]; then
         kill "$LOCAL_DBUS_PID" 2>/dev/null || true
     fi
 
-    # Clean up lock files
-    rm -f "/tmp/.X${DISPLAY_PORT}-lock" || true
-    rm -f "/tmp/.X11-unix/X${DISPLAY_PORT}" || true
+    # Clean up lock files strictly for this session's display
+    if [[ "${DISPLAY_PORT:-}" =~ ^[0-9]+$ ]]; then
+        rm -f "/tmp/.X${DISPLAY_PORT}-lock" || true
+        rm -f "/tmp/.X11-unix/X${DISPLAY_PORT}" || true
+    fi
+
+    if [[ -n "${CREATED_RUNTIME_DIR:-}" ]]; then
+        rm -rf "$CREATED_RUNTIME_DIR" || true
+    fi
 
     echo -e "${GREEN}[SUCCESS] VDI cleanup complete. Bye!${NC}"
     vdi_log "INFO" "VDI session cleanup complete"
@@ -329,10 +373,28 @@ if [[ -f "${HOME}/Desktop/AntigravitySDK.desktop" && -f /etc/skel/Desktop/Antigr
    grep -q '^Name=Google Antigravity (SDK)$' "${HOME}/Desktop/AntigravitySDK.desktop" 2>/dev/null; then
     cp -f /etc/skel/Desktop/AntigravitySDK.desktop "${HOME}/Desktop/AntigravitySDK.desktop" 2>/dev/null || true
 fi
+for legacy_shortcut in Terminal.desktop AntigravityCLI.desktop AntigravitySDK.desktop; do
+    if [[ -f "${HOME}/Desktop/${legacy_shortcut}" && -f "/etc/skel/Desktop/${legacy_shortcut}" ]] && \
+       { grep -qE '^Exec=xterm([[:space:]]|$)' "${HOME}/Desktop/${legacy_shortcut}" 2>/dev/null || \
+         { grep -qE '^Exec=xfce4-terminal([[:space:]]|$)' "${HOME}/Desktop/${legacy_shortcut}" 2>/dev/null && \
+           ! grep -qF -- '--disable-server' "${HOME}/Desktop/${legacy_shortcut}" 2>/dev/null; }; }; then
+        cp -f "/etc/skel/Desktop/${legacy_shortcut}" "${HOME}/Desktop/${legacy_shortcut}" 2>/dev/null || true
+        vdi_log "INFO" "Upgraded desktop terminal shortcut ${HOME}/Desktop/${legacy_shortcut}"
+    fi
+done
 if [[ -d /etc/skel/Desktop ]]; then
     cp -rn /etc/skel/Desktop/. "${HOME}/Desktop/" 2>/dev/null || true
 fi
 chmod +x "${HOME}"/Desktop/*.desktop 2>/dev/null || true
+
+# Seed xfce4-terminal Xfconf settings before starting xfconfd so the daemon loads them on startup
+_xfconf_src="/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml"
+_xfconf_target="${HOME}/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml"
+if [[ ! -f "$_xfconf_target" && -f "$_xfconf_src" ]]; then
+    mkdir -p "$(dirname "$_xfconf_target")"
+    cp -f "$_xfconf_src" "$_xfconf_target" 2>/dev/null || true
+    vdi_log "INFO" "Seeded xfce4-terminal Xfconf settings to ${_xfconf_target}"
+fi
 
 # Upgrade any outdated user-level ~/.local/bin/antigravity wrapper lacking --password-store=basic
 if [[ -f "${HOME}/.local/bin/antigravity" && -f /usr/local/bin/antigravity ]] && \
@@ -369,14 +431,41 @@ _dbus_has_secrets_service() {
     return 1
 }
 
-if [[ "${AGY_KEYRING_MODE:-host}" == "isolated" ]]; then
+_dbus_has_xfconf() {
+    command -v dbus-send &>/dev/null || return 1
+    if grep -q 'org\.xfce\.Xfconf' < <(dbus-send --session --reply-timeout=1500 --dest=org.freedesktop.DBus --type=method_call --print-reply \
+        /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>/dev/null || true); then
+        return 0
+    fi
+    if grep -q 'org\.xfce\.Xfconf' < <(dbus-send --session --reply-timeout=1500 --dest=org.freedesktop.DBus --type=method_call --print-reply \
+        /org/freedesktop/DBus org.freedesktop.DBus.ListActivatableNames 2>/dev/null || true); then
+        return 0
+    fi
+    return 1
+}
+
+_find_xfconfd() {
+    local candidate
+    for candidate in \
+        /usr/lib/x86_64-linux-gnu/xfce4/xfconf/xfconfd \
+        /usr/lib/aarch64-linux-gnu/xfce4/xfconf/xfconfd \
+        /usr/lib/xfce4/xfconf/xfconfd; do
+        if [[ -x "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+if [[ "${AGY_KEYRING_MODE:-host}" != "host" ]]; then
     unset DBUS_SESSION_BUS_ADDRESS
 fi
 
 if ! _dbus_bus_reachable; then
     if [[ -z "${XDG_RUNTIME_DIR:-}" || ! -d "${XDG_RUNTIME_DIR}" || ! -w "${XDG_RUNTIME_DIR}" ]]; then
-        XDG_RUNTIME_DIR="/tmp/agy-runtime-$(id -u)"
-        mkdir -p "$XDG_RUNTIME_DIR"
+        CREATED_RUNTIME_DIR=$(mktemp -d "${TMPDIR:-/tmp}/agy-runtime.XXXXXX")
+        XDG_RUNTIME_DIR="$CREATED_RUNTIME_DIR"
         chmod 700 "$XDG_RUNTIME_DIR"
         export XDG_RUNTIME_DIR
     fi
@@ -392,12 +481,34 @@ if ! _dbus_bus_reachable; then
     fi
     export AGY_PASSWORD_STORE=basic
     vdi_log "INFO" "Keyring mode: AGY_PASSWORD_STORE=basic (session bus started locally)"
-elif [[ "${AGY_KEYRING_MODE:-host}" == "isolated" ]] || ! _dbus_has_secrets_service; then
+elif [[ "${AGY_KEYRING_MODE:-host}" != "host" ]] || ! _dbus_has_secrets_service; then
     export AGY_PASSWORD_STORE=basic
     vdi_log "INFO" "Keyring mode: AGY_PASSWORD_STORE=basic (isolated or org.freedesktop.secrets absent)"
 else
     vdi_log "INFO" "Keyring mode: host SecretService active over ${DBUS_SESSION_BUS_ADDRESS:-session-bus}"
 fi
+
+# Start container xfconfd when host D-Bus lacks org.xfce.Xfconf (e.g. non-Xfce workstation hosts)
+if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && ! _dbus_has_xfconf; then
+    if _xfconfd_bin="$(_find_xfconfd)"; then
+        "$_xfconfd_bin" >/dev/null 2>&1 &
+        LOCAL_XFCONFD_PID=$!
+        vdi_log "INFO" "Spawned local xfconfd (pid=${LOCAL_XFCONFD_PID}, bin=${_xfconfd_bin})"
+    fi
+fi
+
+# Ensure UTF-8 locale and 256-color/truecolor terminal environment for IceWM and terminal apps
+case "${LC_ALL:-}" in
+    C|POSIX) export LC_ALL="C.UTF-8" ;;
+esac
+case "${LANG:-}" in
+    ""|C|POSIX) export LANG="C.UTF-8" ;;
+esac
+case "${LC_CTYPE:-}" in
+    C|POSIX) export LC_CTYPE="C.UTF-8" ;;
+esac
+export TERM="xterm-256color"
+export COLORTERM="truecolor"
 
 # 1. Start Xvfb (Virtual Framebuffer)
 echo -e "${BLUE}[INFO] Starting Xvfb virtual display :${DISPLAY_PORT} with resolution ${WIDTH}x${HEIGHT}...${NC}"
@@ -484,11 +595,19 @@ fi
 echo ""
 echo -e "${YELLOW}Press [q] or [Ctrl+C] to stop the virtual desktop session.${NC}"
 
-# 5. Set up the desktop environment
-if command -v xterm &>/dev/null; then
+# 5. Set up the desktop environment (prefer xfce4-terminal; keep xterm as fallback)
+if command -v xfce4-terminal &>/dev/null; then
     echo -e "${BLUE}[INFO] Launching terminal...${NC}"
-    vdi_log "CMD" "xterm -T 'agy-box Terminal'"
-    xterm -fa 'Monospace' -fs 12 -bg '#1a1b2e' -fg '#e0e0e0' -geometry 100x35+50+50 -T 'agy-box Terminal' &
+    vdi_log "CMD" "xfce4-terminal --disable-server --title='agy-box Terminal' --geometry=110x36+50+50"
+    xfce4-terminal --disable-server --title='agy-box Terminal' --geometry=110x36+50+50 &
+elif command -v xterm &>/dev/null; then
+    echo -e "${BLUE}[INFO] Launching terminal...${NC}"
+    vdi_log "CMD" "xterm -u8 -T 'agy-box Terminal'"
+    xterm -u8 -fa 'DejaVu Sans Mono' -fs 12 -bg '#1a1b2e' -fg '#e0e0e0' \
+        -xrm 'XTerm*utf8: 1' -xrm 'XTerm*locale: true' \
+        -xrm 'XTerm*color4: #7aa2f7' -xrm 'XTerm*color12: #89b4fa' \
+        -xrm 'XTerm*color1: #f7768e' -xrm 'XTerm*color8: #7f849c' \
+        -geometry 110x36+50+50 -T 'agy-box Terminal' &
 fi
 
 # Block and keep shell open while monitoring all critical services

@@ -42,6 +42,7 @@ jobs:
   lint:
     name: Lint Codebase
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -74,13 +75,31 @@ jobs:
           fi
           if ! command -v shellcheck >/dev/null 2>&1; then
             sc_arch=$(uname -m)
-            curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.linux.${sc_arch}.tar.xz" | tar -xJ -C /tmp
+            case "$sc_arch" in
+              x86_64) sc_sha256="6c881ab0698e4e6ea235245f22832860544f17ba386442fe7e9d629f8cbedf87" ;;
+              aarch64) sc_sha256="324a7e89de8fa2aed0d0c28f3dab59cf84c6d74264022c00c22af665ed1a09bb" ;;
+              *) echo "::error::Unsupported architecture for shellcheck: ${sc_arch}"; exit 1 ;;
+            esac
+            sc_tar="$(mktemp "${RUNNER_TEMP}/shellcheck.XXXXXX.tar.xz")"
+            curl -fsSL --proto '=https' --tlsv1.2 "https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.linux.${sc_arch}.tar.xz" -o "$sc_tar"
+            echo "${sc_sha256}  ${sc_tar}" | sha256sum -c -
+            tar -xJf "$sc_tar" -C /tmp
             mv /tmp/shellcheck-v0.10.0/shellcheck "$HOME/.local/bin/shellcheck"
             chmod +x "$HOME/.local/bin/shellcheck"
+            rm -rf "$sc_tar" /tmp/shellcheck-v0.10.0
           fi
           if ! command -v actionlint >/dev/null 2>&1; then
             al_arch=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
-            curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_${al_arch}.tar.gz" | tar -xz -C "$HOME/.local/bin" actionlint
+            case "$al_arch" in
+              amd64) al_sha256="023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757" ;;
+              arm64) al_sha256="401942f9c24ed71e4fe71b76c7d638f66d8633575c4016efd2977ce7c28317d0" ;;
+              *) echo "::error::Unsupported architecture for actionlint: ${al_arch}"; exit 1 ;;
+            esac
+            al_tar="$(mktemp "${RUNNER_TEMP}/actionlint.XXXXXX.tar.gz")"
+            curl -fsSL --proto '=https' --tlsv1.2 "https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_${al_arch}.tar.gz" -o "$al_tar"
+            echo "${al_sha256}  ${al_tar}" | sha256sum -c -
+            tar -xzf "$al_tar" -C "$HOME/.local/bin" actionlint
+            rm -f "$al_tar"
           fi
 
       - name: Lint YAML
@@ -105,6 +124,7 @@ jobs:
   test-scripts:
     name: Run Script Tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -131,6 +151,7 @@ jobs:
   build:
     name: Build & Validate Image (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -213,8 +234,16 @@ jobs:
       - name: Install Distrobox
         run: |
           if ! command -v distrobox >/dev/null 2>&1; then
-            curl -s https://raw.githubusercontent.com/89luca89/distrobox/main/install | sudo -n sh || \
-            curl -s https://raw.githubusercontent.com/89luca89/distrobox/main/install | sh -s -- --prefix "$HOME/.local"
+            # Pin Distrobox release 1.8.2.6 to its immutable commit SHA and verify SHA-256 before extraction/install.
+            dbx_sha="75eb465644f6d7278925c2d17107eea599532026"
+            dbx_sha256="bff1d8618ad51b793db1337dabff0b6144d7c23b15126edbde8d5ac71abd7812"
+            dbx_dir="$(mktemp -d "${RUNNER_TEMP}/distrobox.XXXXXX")"
+            dbx_tar="${dbx_dir}/distrobox.tar.gz"
+            curl -fsSL --proto '=https' --tlsv1.2 "https://github.com/89luca89/distrobox/archive/${dbx_sha}.tar.gz" -o "$dbx_tar"
+            echo "${dbx_sha256}  ${dbx_tar}" | sha256sum -c -
+            tar -xzf "$dbx_tar" -C "$dbx_dir"
+            sh "${dbx_dir}/distrobox-${dbx_sha}/install" --prefix "$HOME/.local"
+            rm -rf "$dbx_dir"
           fi
           export PATH="$HOME/.local/bin:$PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -273,7 +302,7 @@ jobs:
           retention-days: 5
 
       - name: Log in to the Container registry
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4
         with:
           registry: ghcr.io
@@ -282,7 +311,7 @@ jobs:
 
       - name: Push image by digest
         id: push
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
         with:
           builder: ${{ env.BUILDER }}
@@ -294,7 +323,7 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.arch }}
 
       - name: Export digest
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
@@ -302,7 +331,7 @@ jobs:
           touch "${RUNNER_TEMP}/digests/${DIGEST#sha256:}"
 
       - name: Upload digest
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: digests-${{ matrix.arch }}
@@ -315,8 +344,9 @@ jobs:
   publish-and-release:
     name: Publish & Release
     needs: [build, lint, test-scripts]
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: write
       packages: write
