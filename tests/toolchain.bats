@@ -629,9 +629,11 @@ EOF2
   [ "$status" -eq 0 ]
 
   local site_dir="$TEST_DIR/opt/agy-python/lib/python3.12/site-packages"
-  printf 'SENTINEL = "ok"\n' > "$site_dir/google/antigravity/__init__.py"
+  printf 'from typing_extensions import Sentinel\nSENTINEL = Sentinel\n' > "$site_dir/google/antigravity/__init__.py"
+  printf 'Sentinel = "venv-typing-ext"\n' > "$site_dir/typing_extensions.py"
   printf 'SHADOWED = True\n' > "$site_dir/shadow_trap_mod.py"
   printf 'Metadata-Version: 2.1\nName: google-antigravity\nVersion: 0.1.24\n' > "$site_dir/google_antigravity-0.1.24.dist-info/METADATA"
+  printf 'SYS_ONLY = True\n' > "$TEST_DIR/usr/local/lib/python3.12/dist-packages/typing_extensions.py"
 
   # Run real system python3 (bypassing MOCK_BIN) with the installed lazy bridge
   run env PATH="$ORIGINAL_PATH" PYTHONPATH="$TEST_DIR/usr/local/lib/python3.12/dist-packages" python3 - "$site_dir" <<'PY'
@@ -650,9 +652,9 @@ except ModuleNotFoundError:
 # 3. importlib.metadata resolves google-antigravity without mutating sys.path
 assert importlib.metadata.version("google-antigravity") == "0.1.24"
 assert site_dir not in sys.path
-# 4. Importing google.antigravity succeeds lazily
+# 4. Importing google.antigravity activates site_dir before dist-packages so its deps (e.g. typing_extensions.Sentinel) resolve
 import google.antigravity
-assert google.antigravity.SENTINEL == "ok"
+assert google.antigravity.SENTINEL == "venv-typing-ext"
 print("LAZY_BRIDGE_OK")
 PY
   echo "$output"

@@ -1298,7 +1298,12 @@ class _AgyToolchainFinder(importlib.abc.MetaPathFinder):
         if not self._activated and os.path.isdir(self._site_dir):
             self._activated = True
             if self._site_dir not in sys.path:
-                sys.path.append(self._site_dir)
+                insert_at = len(sys.path)
+                for idx, entry in enumerate(sys.path):
+                    if entry.endswith("/dist-packages"):
+                        insert_at = idx
+                        break
+                sys.path.insert(insert_at, self._site_dir)
 
     def find_spec(self, fullname, path=None, target=None):
         if self._activated:
