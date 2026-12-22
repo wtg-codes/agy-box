@@ -55,7 +55,7 @@ teardown() {
   # Verify anchored patterns extracted from agy-vdi against real vs wrapper cmdlines
   local xvfb_pat='^(/usr/bin/)?Xvfb :99( |$)'
   local vnc_pat='^(/usr/bin/)?x11vnc (.* )?-rfbport 5900( |$)'
-  local ws_pat='^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ ([^ ]*:)?6080( |$)'
+  local ws_pat='^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ (.* )?([^ ]*:)?6080( |$)'
   local vdi_pat='^((/usr/bin/|/bin/)?bash )?/usr/local/bin/agy-vdi( |$)'
 
   # Confirm exact patterns are present in source
@@ -63,7 +63,7 @@ teardown() {
   [ "$status" -eq 0 ]
   run grep -qF '^(/usr/bin/)?x11vnc (.* )?-rfbport ${VNC_PORT}( |$)' ./rootfs/usr/local/bin/agy-vdi
   [ "$status" -eq 0 ]
-  run grep -qF '^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ ([^ ]*:)?${WEB_PORT}( |$)' ./rootfs/usr/local/bin/agy-vdi
+  run grep -qF '^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ (.* )?([^ ]*:)?${WEB_PORT}( |$)' ./rootfs/usr/local/bin/agy-vdi
   [ "$status" -eq 0 ]
   run grep -qF '^((/usr/bin/|/bin/)?bash )?/usr/local/bin/agy-vdi( |$)' ./agy-box-manager
   [ "$status" -eq 0 ]
