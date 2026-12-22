@@ -124,7 +124,7 @@ jobs:
                       empty
                     end
                   ' 2>/dev/null || true)"
-                  if [ -n "$amd64_digest" ]; then
+                  if [[ "$amd64_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
                     manifest_json="$(curl -fsSL -H "Authorization: Bearer ${ghcr_bearer}" \
                       -H "Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
                       "https://ghcr.io/v2/${repo_lower}/manifests/${amd64_digest}" 2>/dev/null || true)"
@@ -132,7 +132,7 @@ jobs:
                     manifest_json="$index_json"
                   fi
                   cfg_digest="$(printf '%s' "$manifest_json" | jq -r '.config.digest // empty' 2>/dev/null || true)"
-                  if [ -n "$cfg_digest" ]; then
+                  if [[ "$cfg_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
                     cfg_json="$(curl -fsSL -H "Authorization: Bearer ${ghcr_bearer}" \
                       "https://ghcr.io/v2/${repo_lower}/blobs/${cfg_digest}" 2>/dev/null || true)"
                     published_fp="$(printf '%s' "$cfg_json" | jq -r '.config.Labels["org.agy-box.toolchain.versions"] // empty' 2>/dev/null || true)"
@@ -182,8 +182,6 @@ jobs:
             echo "- **reason**: ${reason}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Self-hosted runners never execute code from fork PRs (public repo): those
-  # jobs fall back to GitHub-hosted runners.
   lint:
     name: Lint Codebase
     needs: [check-updates]
@@ -210,6 +208,15 @@ jobs:
             exit 1
           fi
 
+      - name: Scan for leaked secrets (Gitleaks)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
       - name: Ensure linters are installed
         run: |
           mkdir -p "$HOME/.local/bin"
@@ -217,7 +224,20 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           if ! command -v yamllint >/dev/null 2>&1; then
             python3 -m venv "$HOME/.local/yamllint-venv"
-            "$HOME/.local/yamllint-venv/bin/pip" install --quiet yamllint
+            cat <<'EOF' > "${RUNNER_TEMP}/yamllint-requirements.txt"
+          yamllint==1.38.0 \
+            --hash=sha256:fc394a5b3be980a4062607b8fdddc0843f4fa394152b6da21722f5d59013c220 \
+            --hash=sha256:09e5f29531daab93366bb061e76019d5e91691ef0a40328f04c927387d1d364d
+          pathspec==1.1.1 \
+            --hash=sha256:a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189 \
+            --hash=sha256:17db5ecd524104a120e173814c90367a96a98d07c45b2e10c2f3919fff91bf5a
+          PyYAML==6.0.5 \
+            --hash=sha256:16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426 \
+            --hash=sha256:aabd838ca752102019b47c6306198daae637831f1baa181ffbeb6d4f14ac612d \
+            --hash=sha256:0a4ff1cc504d5eb9d6b29df2b701379809d9a98a6d30c09a0ae135feb9b3b5f4
+          EOF
+            "$HOME/.local/yamllint-venv/bin/pip" install --quiet --require-hashes --no-deps -r "${RUNNER_TEMP}/yamllint-requirements.txt"
+            rm -f "${RUNNER_TEMP}/yamllint-requirements.txt"
             ln -sf "$HOME/.local/yamllint-venv/bin/yamllint" "$HOME/.local/bin/yamllint"
           fi
           if ! command -v shellcheck >/dev/null 2>&1; then
@@ -278,17 +298,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
-        with:
-          node-version: 24
-          package-manager-cache: false
-
-      - name: Install Bats
-        run: npm install bats
+      - name: Install Bats (pinned)
+        run: |
+          # Pin bats-core v1.14.0 to its immutable commit SHA and verify SHA-256 before extraction.
+          bats_sha="eb7f42f8d608ac693d7a4b67474f6714ea68cfc5"
+          bats_sha256="845574549f4c9777bf02fcdf307f1bf347d40c66920fb6b47dcc8fdfa065ac39"
+          bats_dir="$(mktemp -d "${RUNNER_TEMP}/bats.XXXXXX")"
+          bats_tar="${bats_dir}/bats-core.tar.gz"
+          curl -fsSL --proto '=https' --tlsv1.2 "https://github.com/bats-core/bats-core/archive/${bats_sha}.tar.gz" -o "$bats_tar"
+          echo "${bats_sha256}  ${bats_tar}" | sha256sum -c -
+          tar -xzf "$bats_tar" -C "$bats_dir"
+          bash "${bats_dir}/bats-core-${bats_sha}/install.sh" "$HOME/.local"
+          rm -rf "$bats_dir"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run Bats Tests
-        run: ./node_modules/.bin/bats tests/
+        run: bats tests/
 
   # Multi-arch build matrix, native on both architectures (no QEMU):
   # linux/amd64 on GitHub-hosted ubuntu-24.04, linux/arm64 on GitHub-hosted
@@ -314,6 +339,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      security-events: write
     env:
       BUILDER: gha
     steps:
@@ -433,9 +459,9 @@ jobs:
           fi
           ls -lh sbom.spdx.json
 
-      # Informational scan: findings do not fail the build (no --fail-on),
-      # equivalent to the former anchore/scan-action config fail-build=false,
-      # only-fixed=true. Real Grype errors (e.g. no usable DB) still fail.
+      # Gated vulnerability scan: fails on any un-ignored fixable Critical CVE
+      # (upstream pre-compiled binary exceptions are time-bounded in .grype.yaml)
+      # and emits SARIF for GitHub Code Scanning.
       - name: Run Grype vulnerability scan
         env:
           GRYPE: ${{ steps.grype.outputs.cmd }}
@@ -449,7 +475,14 @@ jobs:
           if [ "$db_rc" != "0" ]; then
             echo "::warning::Background Grype DB update failed (exit ${db_rc}); grype will retry the download itself"
           fi
-          "$GRYPE" sbom:sbom.spdx.json --only-fixed -o table
+          "$GRYPE" sbom:sbom.spdx.json -c .grype.yaml --only-fixed --fail-on critical -o table -o sarif=grype.sarif
+
+      - name: Upload Grype SARIF to Code Scanning
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false) && hashFiles('grype.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4
+        with:
+          sarif_file: grype.sarif
+          category: grype-${{ matrix.arch }}
 
       - name: Prepare and upload SBOM Artifact
         run: cp sbom.spdx.json "sbom-${{ matrix.arch }}.spdx.json"
@@ -488,6 +521,10 @@ jobs:
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid image digest from build-push-action: '${DIGEST}'"
+            exit 1
+          fi
           mkdir -p "${RUNNER_TEMP}/digests"
           touch "${RUNNER_TEMP}/digests/${DIGEST#sha256:}"
 
@@ -556,13 +593,30 @@ jobs:
         id: manifest
         working-directory: ${{ runner.temp }}/digests
         run: |
+          shopt -s nullglob
+          digest_refs=()
+          for f in *; do
+            if [ ! -f "$f" ] || [ -L "$f" ] || [[ ! "$f" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::Unexpected digest artifact entry: '${f}'"
+              exit 1
+            fi
+            digest_refs+=("${IMAGE}@sha256:${f}")
+          done
+          if [ "${#digest_refs[@]}" -eq 0 ]; then
+            echo "::error::No digest artifacts found in ${PWD}"
+            exit 1
+          fi
           # shellcheck disable=SC2046
           docker buildx imagetools create \
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf '${{ env.IMAGE }}@sha256:%s ' *)
+            "${digest_refs[@]}"
           TAG=$(jq -r '.tags[0]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
           docker buildx imagetools inspect "$TAG"
           DIGEST=$(docker buildx imagetools inspect "$TAG" --format '{{json .Manifest}}' | jq -r '.digest')
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid manifest index digest: '${DIGEST}'"
+            exit 1
+          fi
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
 
       - name: Attest Build Provenance

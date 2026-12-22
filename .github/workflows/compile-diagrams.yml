@@ -1,6 +1,9 @@
 name: Compile Diagrams
 
-# Renders only on main, so bot commits never land on PR branches.
+# Renders only on main (plus manual workflow_dispatch), so bot commits never
+# land on PR branches. The unprivileged `render` job runs npm/Puppeteer with
+# read-only permissions and zero secrets; the minimal `commit` job downloads
+# only validated SVG/PNG artifacts before committing to main.
 on:
   push:
     branches:
@@ -14,24 +17,26 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  compile:
+  render:
+    name: Render Mermaid Diagrams
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
     steps:
-      # The deploy key is the only non-admin actor allowed to bypass the "main:
-      # require CI" ruleset, and (unlike GITHUB_TOKEN) its push triggers the
-      # Pages deploy for the fresh renders.
-      - name: Checkout repository
+      - name: Checkout repository (read-only, no credentials)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
-          ssh-key: ${{ secrets.DIAGRAMS_DEPLOY_KEY }}
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
@@ -40,23 +45,93 @@ jobs:
           # setup-node v5+ auto-enables caching; there is no package.json here.
           package-manager-cache: false
 
-      - name: Install Mermaid CLI
-        run: |
-          npm install -g @mermaid-js/mermaid-cli@11
-
-      - name: Create rendered output directory
-        run: mkdir -p docs/diagrams/rendered
+      - name: Install pinned Mermaid CLI
+        run: npm install -g --no-audit --no-fund @mermaid-js/mermaid-cli@11.17.1
 
       - name: Compile Diagrams
         run: |
+          set -euo pipefail
+          mkdir -p docs/diagrams/rendered
+          shopt -s nullglob
+          count=0
           for file in docs/diagrams/*.mmd; do
-            if [ -f "$file" ]; then
-              basename=$(basename "$file" .mmd)
-              echo "Compiling $file to SVG & PNG..."
-              mmdc -i "$file" -o "docs/diagrams/rendered/${basename}.svg" -c docs/diagrams/config.json -C docs/diagrams/style.css -p docs/diagrams/puppeteer-config.json -b transparent
-              mmdc -i "$file" -o "docs/diagrams/rendered/${basename}.png" -c docs/diagrams/config.json -C docs/diagrams/style.css -p docs/diagrams/puppeteer-config.json -b transparent
-            fi
+            base="$(basename "$file" .mmd)"
+            echo "Compiling ${file} to SVG & PNG..."
+            mmdc -i "$file" -o "docs/diagrams/rendered/${base}.svg" -c docs/diagrams/config.json -C docs/diagrams/style.css -p docs/diagrams/puppeteer-config.json -b transparent
+            mmdc -i "$file" -o "docs/diagrams/rendered/${base}.png" -c docs/diagrams/config.json -C docs/diagrams/style.css -p docs/diagrams/puppeteer-config.json -b transparent
+            count=$((count + 1))
           done
+          if [ "$count" -eq 0 ]; then
+            echo "::error::No docs/diagrams/*.mmd source files found."
+            exit 1
+          fi
+
+      - name: Detect rendered diagram changes
+        id: diff
+        run: |
+          if [ -n "$(git status --porcelain -- docs/diagrams/rendered)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Rendered diagrams are already up to date."
+          fi
+
+      - name: Upload rendered SVG/PNG artifacts
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: rendered-diagrams
+          path: |
+            docs/diagrams/rendered/*.svg
+            docs/diagrams/rendered/*.png
+          if-no-files-found: error
+          retention-days: 1
+
+  commit:
+    name: Commit Rendered Diagrams
+    needs: [render]
+    if: needs.render.outputs.changed == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # Minimal commit job: never executes npm, Node.js, or Puppeteer.
+      # The deploy key is currently scoped to push rendered diagrams to main so
+      # Pages deploys trigger; once ruleset bypass is retired in favor of a PR,
+      # replace this checkout + auto-commit with a PR-opening step.
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: main
+          ssh-key: ${{ secrets.DIAGRAMS_DEPLOY_KEY }}
+
+      - name: Download rendered SVG/PNG artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: rendered-diagrams
+          path: ${{ runner.temp }}/rendered-diagrams
+
+      - name: Validate and stage rendered assets
+        run: |
+          set -euo pipefail
+          stage="${RUNNER_TEMP}/rendered-diagrams"
+          mkdir -p docs/diagrams/rendered
+          shopt -s nullglob dotglob
+          staged=0
+          for f in "${stage}"/*; do
+            base="$(basename "$f")"
+            if [ -L "$f" ] || [ ! -f "$f" ] || [[ ! "$base" =~ ^[A-Za-z0-9._-]+\.(svg|png)$ ]]; then
+              echo "::error::Rejected unexpected artifact entry: ${base}"
+              exit 1
+            fi
+            cp -- "$f" "docs/diagrams/rendered/${base}"
+            staged=$((staged + 1))
+          done
+          if [ "$staged" -eq 0 ]; then
+            echo "::error::No validated SVG/PNG files found in artifact."
+            exit 1
+          fi
 
       - name: Commit and push changes
         uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6  # v7.3.1
