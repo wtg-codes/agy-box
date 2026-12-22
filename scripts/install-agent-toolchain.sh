@@ -1234,7 +1234,11 @@ resolve_python_lockfile() {
     local active_sdk="${sdk_spec#google-antigravity==}"
     local active_adk="${adk_spec#google-adk==}"
     local script_dir companion_lock
-    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+    if script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"; then
+        :
+    else
+        script_dir=""
+    fi
     companion_lock="${script_dir}/requirements-toolchain.lock"
 
     if [ -n "$script_dir" ] && [ -f "$companion_lock" ] && \
