@@ -1832,7 +1832,7 @@ vdi_control_panel() {
     else
       printf '1) Open VDI in Browser\n2) Show VDI Session Password\n3) View VDI Log\n4) End VDI Session\n5) Keep Running & Return\n'
       read -r -p "Choice [1-5]: " opt
-      choice="${options[$((opt >= 1 && opt <= 5 ? opt - 1 : 4))]}"
+      case "$opt" in [1-5]) choice="${options[opt-1]}" ;; *) choice="${options[4]}" ;; esac
     fi
     case "$choice" in
       "🌐 Open VDI in Browser")

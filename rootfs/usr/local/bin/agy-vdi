@@ -795,13 +795,16 @@ if [[ -d "${AGY_VDI_NOVNC_DIR:-/usr/share/novnc}" ]]; then
         "${VDI_SCHEME}://[::1]:${WEB_PORT}"
     )
     local_ip=""
+    local_ip_url=""
     if ! is_loopback_bind "$BIND_ADDR"; then
         if [[ "$BIND_ADDR" != "0.0.0.0" && "$BIND_ADDR" != "::" ]]; then
-            ALLOWED_ORIGINS_LIST+=("${VDI_SCHEME}://${BIND_ADDR}:${WEB_PORT}")
+            ALLOWED_ORIGINS_LIST+=("${VDI_SCHEME}://${LISTEN_ADDR}")
         else
             local_ip="$(_detect_local_ip)"
-            if [[ -n "$local_ip" && "$local_ip" != "127.0.0.1" ]]; then
-                ALLOWED_ORIGINS_LIST+=("${VDI_SCHEME}://${local_ip}:${WEB_PORT}")
+            if [[ -n "$local_ip" && "$local_ip" != "127.0.0.1" && "$local_ip" != "::1" ]]; then
+                local_ip_url="$local_ip"
+                [[ "$local_ip_url" == *:* ]] && local_ip_url="[${local_ip_url}]"
+                ALLOWED_ORIGINS_LIST+=("${VDI_SCHEME}://${local_ip_url}:${WEB_PORT}")
             fi
         fi
     fi
@@ -851,8 +854,8 @@ if is_loopback_bind "$BIND_ADDR"; then
     echo -e "${BLUE}[INFO] VDI is bound to loopback (${LISTEN_ADDR}) with per-session VNC authentication and WebSocket Origin validation.${NC}"
     echo -e "${BLUE}For remote hosts, forward via SSH tunnel: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} <host>${NC}"
 else
-    if [[ -n "${local_ip:-}" && "$local_ip" != "127.0.0.1" ]]; then
-        echo -e "👉 ${GREEN}${VDI_SCHEME}://${local_ip}:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify${NC} (LAN Access)"
+    if [[ -n "${local_ip_url:-}" ]]; then
+        echo -e "👉 ${GREEN}${VDI_SCHEME}://${local_ip_url}:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify${NC} (LAN Access)"
     fi
     echo ""
     if [[ "$TLS_ENABLED" == "true" ]]; then

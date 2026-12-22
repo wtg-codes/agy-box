@@ -288,14 +288,17 @@ PYTEST
   [[ "$tls_ws_args" != *"http://127.0.0.1:6080"* ]]
   [[ "$output" == *"https://127.0.0.1:6080/vnc.html"* ]]
 
-  # Non-loopback WITH --allow-insecure-remote succeeds with warning
+  # Non-loopback WITH --allow-insecure-remote succeeds with warning and brackets IPv6 local_ip in Origin/URL
   local cap_insec="$TEST_DIR/cap_insec"
   _setup_vdi_runtime_mocks "$cap_insec"
+  create_mock "ip" 'echo "1.1.1.1 via fe80::1 dev eth0 src 2001:db8::42 uid 1000"'
   run env AGY_VDI_NOVNC_DIR="$TEST_DIR/novnc" \
-    ./rootfs/usr/local/bin/agy-vdi --bind 0.0.0.0 --allow-insecure-remote
+    ./rootfs/usr/local/bin/agy-vdi --bind :: --allow-insecure-remote
   local insec_ws_args
   insec_ws_args=$(cat "$cap_insec/websockify_args.txt")
-  [[ "$insec_ws_args" == *" 0.0.0.0:6080 127.0.0.1:5900" ]]
+  [[ "$insec_ws_args" == *" [::]:6080 127.0.0.1:5900" ]]
+  [[ "$insec_ws_args" == *"http://[2001:db8::42]:6080"* ]]
+  [[ "$output" == *"http://[2001:db8::42]:6080/vnc.html"* ]]
   [[ "$output" == *"without TLS (--allow-insecure-remote)"* ]]
 }
 
@@ -389,6 +392,15 @@ if [ "$n" -eq 1 ]; then echo "🔑 Show VDI Session Password"; else echo "📌 K
   [[ "$output" == *"S3cr3tPw"* ]]
   run grep -rF "S3cr3tPw" "$AGY_LOG_DIR"
   [ "$status" -ne 0 ]
+
+  # 6b. vdi_control_panel non-gum fallback handles non-numeric input safely under set -u
+  run bash -c '
+    set -euo pipefail
+    command() { if [ "${1:-}" = "-v" ] && [ "${2:-}" = "gum" ]; then return 1; fi; builtin command "$@"; }
+    source ./agy-box-manager
+    printf "q\n" | vdi_control_panel agy-box-sec 6080 127.0.0.1 http
+  '
+  [ "$status" -eq 0 ]
 
   # 7. stop_vdi_session removes vdi-session.secret cleanly
   create_mock "podman" 'if [ "$1" = "ps" ]; then echo "agy-box-sec"; elif [ "$1" = "exec" ] && [[ "$*" == *"pgrep"* ]]; then exit 1; fi; exit 0'
