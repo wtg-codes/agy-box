@@ -38,13 +38,12 @@ RUN chmod +x /usr/local/bin/entrypoint.sh \
              /etc/skel/Desktop/*.desktop && \
     chmod -R u+rwX,go+rX,go-w /etc/skel
 
-# Pre-create unprivileged sandbox user (agyuser) with passwordless sudo and locked password
+# Pre-create unprivileged sandbox user (agyuser) with locked password and no sudo by default
+# (passwordless sudo requires explicit opt-in via AGY_ENABLE_SUDO=true in entrypoint.sh)
 RUN groupadd -o -g 9000 agygroup && \
-    useradd -o -u 9000 -g 9000 -G sudo -d /home/agyuser -m -s /bin/bash agyuser && \
+    useradd -o -u 9000 -g 9000 -d /home/agyuser -m -s /bin/bash agyuser && \
     passwd -l agyuser && \
-    mkdir -p /etc/sudoers.d && \
-    printf 'agyuser ALL=(ALL:ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/agyuser && \
-    chmod 0440 /etc/sudoers.d/agyuser
+    rm -f /etc/sudoers.d/agyuser
 
 VOLUME ["/workspace", "/config"]
 

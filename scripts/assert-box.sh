@@ -36,7 +36,11 @@ assert_cmd() {
 errors=0
 
 # Assert System & Sandbox User Privileges
-assert_cmd "Passwordless sudo" "sudo" "sudo -n true" || errors=$((errors+1))
+if [ "$(id -un)" = "agyuser" ] && { [ "${AGY_ENABLE_SUDO:-false}" != "true" ] || [ "${AGY_DISABLE_SUDO:-false}" = "true" ]; }; then
+    assert_cmd "No default passwordless sudo (opt-in via AGY_ENABLE_SUDO=true)" "sudo" "! sudo -n true && ! test -e /etc/sudoers.d/agyuser" || errors=$((errors+1))
+else
+    assert_cmd "Passwordless sudo" "sudo" "sudo -n true" || errors=$((errors+1))
+fi
 
 # Assert CNCF Tools
 assert_cmd "kubectl" "kubectl" "kubectl version --client" || errors=$((errors+1))
@@ -61,7 +65,7 @@ assert_cmd "Zed" "zed" "zed --version" || errors=$((errors+1))
 assert_cmd "IceWM Startup Script" "icewm-session" "test -x /etc/X11/icewm/startup" || errors=$((errors+1))
 assert_cmd "IceWM Preferences" "icewm-session" "test -f /etc/X11/icewm/preferences" || errors=$((errors+1))
 assert_cmd "xfce4-terminal & dark theme config" "xfce4-terminal" "command -v xfce4-terminal >/dev/null && dpkg-query -W -f='\${Status}\\n' xfce4-terminal 2>/dev/null | grep -q 'install ok installed' && test -f /etc/skel/.config/xfce4/terminal/terminalrc && grep -q '^FontName=DejaVu Sans Mono 12$' /etc/skel/.config/xfce4/terminal/terminalrc && test -f /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml && grep -q 'name=\"color-palette\"' /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml && test -f /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml && grep -q 'name=\"color-palette\"' /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml && grep -q 'xfce4-terminal' /etc/X11/icewm/keys && grep -q 'xfce4-terminal' /etc/X11/icewm/menu && grep -q 'xfce4-terminal' /etc/X11/icewm/toolbar && grep -q -- '--disable-server' /etc/X11/icewm/toolbar && grep -q 'GDK_BACKEND=\"x11\"' /usr/local/bin/agy-vdi && grep -q 'LANG=C.UTF-8' /etc/profile.d/agy-toolchain.sh && grep -q 'TERM=xterm-256color' /etc/profile.d/agy-toolchain.sh && grep -q 'COLORTERM=truecolor' /etc/profile.d/agy-toolchain.sh && env LANG=C.UTF-8 locale charmap | grep -qi '^UTF-8$'" || errors=$((errors+1))
-assert_cmd "Locked agyuser password & entrypoint hardenings" "sh" "sudo -n passwd -S agyuser | awk '\$2 == \"L\" || \$2 == \"LK\" { ok=1 } END { exit !ok }' && grep -q 'AGY_DISABLE_SUDO' /usr/local/bin/entrypoint.sh && grep -q -- '-prune' /usr/local/bin/entrypoint.sh && grep -q 'AGY_CHOWN_WORKSPACE' /usr/local/bin/entrypoint.sh" || errors=$((errors+1))
+assert_cmd "Locked agyuser password & entrypoint hardenings" "sh" "{ if [ \"\$(id -un)\" = 'agyuser' ]; then passwd -S; else sudo -n passwd -S agyuser; fi; } | awk '\$2 == \"L\" || \$2 == \"LK\" { ok=1 } END { exit !ok }' && grep -q 'AGY_ENABLE_SUDO' /usr/local/bin/entrypoint.sh && grep -q 'AGY_DISABLE_SUDO' /usr/local/bin/entrypoint.sh && grep -q -- '-prune' /usr/local/bin/entrypoint.sh && grep -q 'AGY_CHOWN_WORKSPACE' /usr/local/bin/entrypoint.sh && grep -q 'AGY_CHOWN_CONFIG' /usr/local/bin/entrypoint.sh && grep -q 'seed_skel_safe' /usr/local/bin/entrypoint.sh" || errors=$((errors+1))
 assert_cmd "PCManFM quick_exec=1 config" "pcmanfm" "grep -q '^quick_exec=1' /etc/xdg/libfm/libfm.conf && grep -q '^quick_exec=1' /etc/skel/.config/libfm/libfm.conf" || errors=$((errors+1))
 assert_cmd "Deduplicated Desktop Launchers & Icons" "sh" "test -f /etc/skel/Desktop/Antigravity.desktop && ! test -e /etc/skel/Desktop/Antigravity2.desktop && grep -q '^Name=Google Antigravity$' /etc/skel/Desktop/Antigravity.desktop && grep -q '^Icon=/usr/share/pixmaps/antigravity.png$' /etc/skel/Desktop/Antigravity.desktop && test -s /usr/share/pixmaps/antigravity.png && grep -q '^Name=Python SDK & ADK$' /etc/skel/Desktop/AntigravitySDK.desktop" || errors=$((errors+1))
 assert_cmd "D-Bus session tools & wrapper --password-store=basic" "dbus-daemon" "command -v dbus-send >/dev/null && grep -q -- '--password-store=basic' /usr/local/bin/antigravity && grep -q -- '--password-store=basic' /usr/bin/code && grep -q -- '--password-store=basic' /usr/bin/google-chrome-stable" || errors=$((errors+1))
