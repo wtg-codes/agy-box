@@ -249,6 +249,7 @@ except Exception:
         cat "$TEST_ROOT/vdi.log" >&2 || true
         exit 1
     fi
+    # shellcheck disable=SC2016 # single quotes are intentional (expanded inside container sh)
     "$RUNTIME" exec -u agyuser "$CONTAINER_NAME" sh -c '
         test -s /home/agyuser/.local/state/agy-box/vdi.log &&
         test ! -e /tmp/agy-vdi.log &&
