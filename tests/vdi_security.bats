@@ -120,12 +120,14 @@ exit 0
   [ "$(cat "$cap1/runtime_dir_mode.txt")" = "700" ]
   [[ "$passwd_path" == *"/agy-vdi."* ]]
 
-  # 2. x11vnc launched with -rfbauth <passwd_path>, -nosel, -nofilexfer, and NO -nopw
+  # 2. x11vnc launched with -rfbauth <passwd_path>, -nosel, and NO -nopw / removed -nofilexfer / filexfer opt-ins (#111)
   local x11_args
   x11_args=$(cat "$cap1/x11vnc_args.txt")
   [[ "$x11_args" == *"-rfbauth ${passwd_path}"* ]]
   [[ "$x11_args" == *"-nosel"* ]]
-  [[ "$x11_args" == *"-nofilexfer"* ]]
+  [[ "$x11_args" != *"-nofilexfer"* ]]
+  [[ "$x11_args" != *"-tightfilexfer"* ]]
+  [[ "$x11_args" != *"-ultrafilexfer"* ]]
   [[ "$x11_args" != *"-nopw"* ]]
 
   # 3. Session secret written to 0600 file in 0700 state dir (never /tmp) matching generated password
@@ -163,6 +165,8 @@ exit 0
   [[ "$args_cli" == *"-rfbauth "* ]]
   [[ "$args_cli" != *"-nosel"* ]]
   [[ "$args_cli" != *"-nofilexfer"* ]]
+  [[ "$args_cli" != *"-tightfilexfer"* ]]
+  [[ "$args_cli" != *"-ultrafilexfer"* ]]
 
   local cap_env="$TEST_DIR/cap_clip_env"
   _setup_vdi_runtime_mocks "$cap_env"
@@ -172,6 +176,8 @@ exit 0
   [[ "$args_env" == *"-rfbauth "* ]]
   [[ "$args_env" != *"-nosel"* ]]
   [[ "$args_env" != *"-nofilexfer"* ]]
+  [[ "$args_env" != *"-tightfilexfer"* ]]
+  [[ "$args_env" != *"-ultrafilexfer"* ]]
 }
 
 @test "#91: agy-vdi enforces WebSocket Origin validation plugin against CSWSH and supports --allow-origin" {

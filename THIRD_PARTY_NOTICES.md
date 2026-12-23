@@ -36,6 +36,7 @@ Published container images bundle third-party open-source and proprietary compon
 | **Node.js** | `22.x` LTS | NodeSource | MIT |
 | **Charm Gum** | `0.17.0` | `repo.charm.sh` | MIT |
 | **tini** | Ubuntu 24.04 package | Ubuntu archive | MIT |
+| **DejaVu Fonts (`fonts-dejavu-core`)** | Ubuntu 24.04 package (`2.37-8`) | Ubuntu archive | Bitstream Vera / Public Domain (DejaVu) |
 | **Chromium** (`arm64` only) | Ubuntu/xtradeb PPA | `ppa:xtradeb/apps` | BSD-3-Clause (with mixed third-party OSS licenses) |
 
 ### Copyleft / Weak Copyleft (GPL / LGPL / MPL)
@@ -47,6 +48,7 @@ Published container images bundle third-party open-source and proprietary compon
 | **websockify** | Ubuntu 24.04 package | Ubuntu archive | LGPL-3.0-only |
 | **PCManFM** | Ubuntu 24.04 package | Ubuntu archive | GPL-2.0-or-later |
 | **IceWM** | Ubuntu 24.04 package | Ubuntu archive | LGPL-2.0-only |
+| **Xfce Terminal (`xfce4-terminal`)** | Ubuntu 24.04 package (`1.1.3`) | Ubuntu archive | GPL-2.0-or-later |
 | **x11vnc** | Ubuntu 24.04 package | Ubuntu archive | GPL-2.0-or-later |
 | **git** | Ubuntu 24.04 package | Ubuntu archive | GPL-2.0-only |
 | **curl** | Ubuntu 24.04 package | Ubuntu archive | curl (MIT-like) |

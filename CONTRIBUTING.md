@@ -72,7 +72,8 @@ Edit the Mermaid sources in `docs/diagrams/*.mmd` only. Renders in `docs/diagram
 
 ## 3. Pull Request & Commit Guidelines
 
-- **Branching**: Create feature branches starting from `main` (e.g. `feat/my-awesome-improvement`).
+- **Branching & PR Targets**: Create feature branches starting from `main` (e.g. `feat/my-awesome-improvement`) and **target `main` directly**. Avoid stacking PRs onto other feature or wave branches (if a multi-wave rollup is unavoidable, open the rollup PR targeting `main` alongside wave 1).
+- **Issue Linkage (`Closes #N`) & Rollup Comments**: GitHub only auto-closes linked issues when a PR merges into the default branch (`main`) — PRs targeting non-default branches will leave issues falsely open. Whenever a rollup PR includes multiple issues, post a link comment on every included issue when the rollup opens, and post verifiable command/log evidence plus a brief verified/unverified handoff statement on the linked issue before requesting merge or closure.
 - **Commit Messages**: We enforce standard conventional commit styles:
   - `feat: add awesome new feature`
   - `fix: correct D-Bus keyring validation checks`
