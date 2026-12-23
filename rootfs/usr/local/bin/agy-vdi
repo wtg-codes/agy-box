@@ -82,6 +82,15 @@ DISPLAY_PORT="${DISPLAY_PORT:-99}"
 VNC_PORT="${VNC_PORT:-5900}"
 WEB_PORT="${VDI_PORT:-${WEB_PORT:-6080}}"
 BIND_ADDR="${AGY_VDI_BIND:-127.0.0.1}"
+ALLOW_CLIPBOARD="${AGY_VDI_ALLOW_CLIPBOARD:-0}"
+ALLOW_INSECURE_REMOTE="${AGY_VDI_ALLOW_INSECURE_REMOTE:-0}"
+TLS_CERT="${AGY_VDI_CERT:-}"
+TLS_KEY="${AGY_VDI_KEY:-}"
+EXTRA_ALLOWED_ORIGINS=()
+if [[ -n "${AGY_VDI_ALLOWED_ORIGINS:-}" ]]; then
+    _raw_origins="${AGY_VDI_ALLOWED_ORIGINS//,/ }"
+    read -r -a EXTRA_ALLOWED_ORIGINS <<< "$_raw_origins"
+fi
 HEALTH_CHECK_RETRIES=5
 HEALTH_CHECK_INTERVAL=1
 
@@ -94,7 +103,9 @@ NC='\033[0m'
 
 VDI_STATE_DIR="${AGY_BOX_STATE_DIR:-${HOME}/.local/state/agy-box}"
 VDI_LOG_FILE="${VDI_STATE_DIR}/vdi.log"
+VDI_SECRET_FILE="${VDI_STATE_DIR}/vdi-session.secret"
 CREATED_RUNTIME_DIR=""
+VDI_RUNTIME_DIR=""
 
 vdi_log() {
     local tag="$1"
@@ -111,7 +122,7 @@ vdi_log() {
 wait_for_port() {
     local port="$1" label="$2" retries="$HEALTH_CHECK_RETRIES"
     for ((i=1; i<=retries; i++)); do
-        if ss -tlnp 2>/dev/null | grep -q ":${port} "; then
+        if grep -q ":${port} " < <(ss -tlnp 2>/dev/null || true); then
             echo -e "${GREEN}[OK] ${label} is listening on port ${port}.${NC}"
             vdi_log "EXIT" "rc=0 ${label} listening on port ${port} (attempt ${i}/${retries})"
             return 0
@@ -129,10 +140,15 @@ RESOLUTION="1920x1080"
 usage() {
     echo -e "Usage: $0 [options]"
     echo -e "Options:"
-    echo -e "  -p, --port PORT         Set VDI web port (default: 6080)"
-    echo -e "  -b, --bind ADDR         Set websockify bind address (default: 127.0.0.1)"
-    echo -e "  -r, --resolution WxH    Set VDI resolution (default: 1920x1080)"
-    echo -e "  -h, --help              Show this help message"
+    echo -e "  -p, --port PORT              Set VDI web port (default: 6080)"
+    echo -e "  -b, --bind ADDR              Set websockify bind address (default: 127.0.0.1)"
+    echo -e "  -r, --resolution WxH         Set VDI resolution (default: 1920x1080)"
+    echo -e "  --cert FILE                  TLS certificate file for websockify (enables HTTPS/WSS)"
+    echo -e "  --key FILE                   TLS private key file for websockify (requires --cert)"
+    echo -e "  --allow-origin ORIGIN        Allow an additional WebSocket Origin (repeatable)"
+    echo -e "  --allow-clipboard            Enable VNC clipboard & file transfer (disabled by default)"
+    echo -e "  --allow-insecure-remote      Explicitly allow non-loopback --bind without TLS"
+    echo -e "  -h, --help                   Show this help message"
     exit 0
 }
 
@@ -181,6 +197,38 @@ while [[ $# -gt 0 ]]; do
             RESOLUTION="$2"
             shift 2
             ;;
+        --cert)
+            if [[ $# -lt 2 ]]; then
+                echo -e "${RED}[ERROR] --cert requires a file path argument.${NC}" >&2
+                exit 1
+            fi
+            TLS_CERT="$2"
+            shift 2
+            ;;
+        --key)
+            if [[ $# -lt 2 ]]; then
+                echo -e "${RED}[ERROR] --key requires a file path argument.${NC}" >&2
+                exit 1
+            fi
+            TLS_KEY="$2"
+            shift 2
+            ;;
+        --allow-origin)
+            if [[ $# -lt 2 ]]; then
+                echo -e "${RED}[ERROR] --allow-origin requires an origin argument.${NC}" >&2
+                exit 1
+            fi
+            EXTRA_ALLOWED_ORIGINS+=("$2")
+            shift 2
+            ;;
+        --allow-clipboard)
+            ALLOW_CLIPBOARD="1"
+            shift
+            ;;
+        --allow-insecure-remote)
+            ALLOW_INSECURE_REMOTE="1"
+            shift
+            ;;
         -h|--help)
             usage
             ;;
@@ -194,6 +242,7 @@ done
 # Initialize container-side structured log file (mode 0600, no /tmp symlink)
 if [[ "${AGY_LOG_DISABLED:-0}" != "1" ]]; then
     (umask 077 && mkdir -p "$VDI_STATE_DIR" && touch "$VDI_LOG_FILE") 2>/dev/null || true
+    chmod 0700 "$VDI_STATE_DIR" 2>/dev/null || true
     chmod 0600 "$VDI_LOG_FILE" 2>/dev/null || true
 fi
 
@@ -239,12 +288,59 @@ if ! is_valid_bind_addr "$BIND_ADDR"; then
     exit 1
 fi
 
+# Validate TLS cert/key configuration
+TLS_ENABLED="false"
+VDI_SCHEME="http"
+if [[ -n "$TLS_CERT" || -n "$TLS_KEY" ]]; then
+    if [[ -z "$TLS_CERT" || -z "$TLS_KEY" ]]; then
+        echo -e "${RED}[ERROR] Both --cert and --key are required to enable TLS.${NC}" >&2
+        vdi_log "ERROR" "Incomplete TLS configuration (bind=${BIND_ADDR}); both --cert and --key are required"
+        vdi_log "EXIT" "rc=1 incomplete TLS config"
+        exit 1
+    fi
+    if [[ ! -f "$TLS_CERT" || ! -r "$TLS_CERT" ]]; then
+        echo -e "${RED}[ERROR] TLS certificate file '${TLS_CERT}' does not exist or is not readable.${NC}" >&2
+        vdi_log "ERROR" "Unreadable TLS certificate file '${TLS_CERT}' (bind=${BIND_ADDR})"
+        vdi_log "EXIT" "rc=1 unreadable TLS cert"
+        exit 1
+    fi
+    if [[ ! -f "$TLS_KEY" || ! -r "$TLS_KEY" ]]; then
+        echo -e "${RED}[ERROR] TLS private key file '${TLS_KEY}' does not exist or is not readable.${NC}" >&2
+        vdi_log "ERROR" "Unreadable TLS key file '${TLS_KEY}' (bind=${BIND_ADDR})"
+        vdi_log "EXIT" "rc=1 unreadable TLS key"
+        exit 1
+    fi
+    TLS_ENABLED="true"
+    VDI_SCHEME="https"
+fi
+
+# Validate any additional configured WebSocket origins
+for _origin in "${EXTRA_ALLOWED_ORIGINS[@]:-}"; do
+    [[ -z "$_origin" ]] && continue
+    if [[ ! "$_origin" =~ ^https?://[^[:space:]]+$ ]]; then
+        echo -e "${RED}[ERROR] Invalid --allow-origin value '${_origin}' (expected http://host[:port] or https://host[:port]).${NC}" >&2
+        vdi_log "ERROR" "Invalid allowed origin '${_origin}'; aborting VDI startup"
+        vdi_log "EXIT" "rc=1 invalid allowed origin"
+        exit 1
+    fi
+done
+
+# Enforce TLS (or explicit --allow-insecure-remote opt-in) for non-loopback binds
+if ! is_loopback_bind "$BIND_ADDR"; then
+    if [[ "$TLS_ENABLED" != "true" && "$ALLOW_INSECURE_REMOTE" != "1" && "$ALLOW_INSECURE_REMOTE" != "true" ]]; then
+        echo -e "${RED}[ERROR] Refusing non-loopback bind '${BIND_ADDR}' without TLS (--cert and --key) or explicit --allow-insecure-remote opt-in.${NC}" >&2
+        vdi_log "ERROR" "Refusing non-loopback bind (bind=${BIND_ADDR}) without TLS (--cert/--key) or --allow-insecure-remote"
+        vdi_log "EXIT" "rc=1 insecure non-loopback bind refused"
+        exit 1
+    fi
+fi
+
 LISTEN_ADDR="${BIND_ADDR}:${WEB_PORT}"
 if [[ "$BIND_ADDR" == *:* ]]; then
     LISTEN_ADDR="[${BIND_ADDR}]:${WEB_PORT}"
 fi
 
-vdi_log "INFO" "Starting VDI session (display=:${DISPLAY_PORT}, vnc_port=${VNC_PORT}, web_port=${WEB_PORT}, bind=${BIND_ADDR}, resolution=${WIDTH}x${HEIGHT})"
+vdi_log "INFO" "Starting VDI session (display=:${DISPLAY_PORT}, vnc_port=${VNC_PORT}, web_port=${WEB_PORT}, bind=${BIND_ADDR}, resolution=${WIDTH}x${HEIGHT}, tls=${TLS_ENABLED}, clipboard=${ALLOW_CLIPBOARD})"
 
 # shellcheck disable=SC2329
 cleanup() {
@@ -275,6 +371,14 @@ cleanup() {
     if [[ "${DISPLAY_PORT:-}" =~ ^[0-9]+$ ]]; then
         rm -f "/tmp/.X${DISPLAY_PORT}-lock" || true
         rm -f "/tmp/.X11-unix/X${DISPLAY_PORT}" || true
+    fi
+
+    if [[ -n "${VDI_SECRET_FILE:-}" ]]; then
+        rm -f "$VDI_SECRET_FILE" || true
+    fi
+
+    if [[ -n "${VDI_RUNTIME_DIR:-}" ]]; then
+        rm -rf "$VDI_RUNTIME_DIR" || true
     fi
 
     if [[ -n "${CREATED_RUNTIME_DIR:-}" ]]; then
@@ -346,7 +450,7 @@ _vdi_kill_matching() {
 # Clean up any stale VDI processes or lock files on our target ports/display
 _vdi_kill_matching TERM "^(/usr/bin/)?Xvfb :${DISPLAY_PORT}( |$)"
 _vdi_kill_matching TERM "^(/usr/bin/)?x11vnc (.* )?-rfbport ${VNC_PORT}( |$)"
-_vdi_kill_matching TERM "^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ ([^ ]*:)?${WEB_PORT}( |$)"
+_vdi_kill_matching TERM "^(/usr/bin/python3(\.[0-9]+)? )?(/usr/bin/)?websockify --web /usr/share/novnc/ (.* )?([^ ]*:)?${WEB_PORT}( |$)"
 rm -f "/tmp/.X${DISPLAY_PORT}-lock" "/tmp/.X11-unix/X${DISPLAY_PORT}" 2>/dev/null || true
 
 # Ensure PCManFM (libfm) executes .desktop icons directly without "Execute File" modal prompt
@@ -383,7 +487,7 @@ for legacy_shortcut in Terminal.desktop AntigravityCLI.desktop AntigravitySDK.de
     fi
 done
 if [[ -d /etc/skel/Desktop ]]; then
-    cp -rn /etc/skel/Desktop/. "${HOME}/Desktop/" 2>/dev/null || true
+    cp -Rn /etc/skel/Desktop/. "${HOME}/Desktop/" 2>/dev/null || true
 fi
 chmod +x "${HOME}"/Desktop/*.desktop 2>/dev/null || true
 
@@ -398,7 +502,7 @@ fi
 
 # Upgrade any outdated user-level ~/.local/bin/antigravity wrapper lacking --password-store=basic
 if [[ -f "${HOME}/.local/bin/antigravity" && -f /usr/local/bin/antigravity ]] && \
-   head -n 1 "${HOME}/.local/bin/antigravity" 2>/dev/null | grep -q '^#!' && \
+   grep -q '^#!' < <(head -n 1 "${HOME}/.local/bin/antigravity" 2>/dev/null || true) && \
    ! grep -q -- '--password-store=basic' "${HOME}/.local/bin/antigravity" 2>/dev/null; then
     cp -f /usr/local/bin/antigravity "${HOME}/.local/bin/antigravity" 2>/dev/null || true
     chmod 0755 "${HOME}/.local/bin/antigravity" 2>/dev/null || true
@@ -420,12 +524,12 @@ _dbus_bus_reachable() {
 
 _dbus_has_secrets_service() {
     command -v dbus-send &>/dev/null || return 1
-    if dbus-send --session --reply-timeout=1500 --dest=org.freedesktop.DBus --type=method_call --print-reply \
-        /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>/dev/null | grep -q 'org\.freedesktop\.secrets'; then
+    if grep -q 'org\.freedesktop\.secrets' < <(dbus-send --session --reply-timeout=1500 --dest=org.freedesktop.DBus --type=method_call --print-reply \
+        /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>/dev/null || true); then
         return 0
     fi
-    if dbus-send --session --reply-timeout=1500 --dest=org.freedesktop.DBus --type=method_call --print-reply \
-        /org/freedesktop/DBus org.freedesktop.DBus.ListActivatableNames 2>/dev/null | grep -q 'org\.freedesktop\.secrets'; then
+    if grep -q 'org\.freedesktop\.secrets' < <(dbus-send --session --reply-timeout=1500 --dest=org.freedesktop.DBus --type=method_call --print-reply \
+        /org/freedesktop/DBus org.freedesktop.DBus.ListActivatableNames 2>/dev/null || true); then
         return 0
     fi
     return 1
@@ -529,26 +633,197 @@ ICEWM_PID=$!
 vdi_log "INFO" "icewm-session started (pid=${ICEWM_PID})"
 sleep 1
 
-# 3. Start x11vnc server
-echo -e "${BLUE}[INFO] Starting x11vnc server (listening on localhost)...${NC}"
-vdi_log "CMD" "x11vnc -display :${DISPLAY_PORT} -listen 127.0.0.1 -rfbport ${VNC_PORT} -nopw -forever -shared -quiet"
-x11vnc -display ":${DISPLAY_PORT}" \
-       -listen 127.0.0.1 \
-       -rfbport "${VNC_PORT}" \
-       -nopw \
-       -forever \
-       -shared \
-       -quiet &
+# Helper: generate an 8-character random VNC password (full RFB DES key length)
+_generate_vnc_password() {
+    local pw=""
+    if command -v python3 >/dev/null 2>&1; then
+        pw=$(python3 -c 'import secrets, string; a = string.ascii_letters + string.digits; print("".join(secrets.choice(a) for _ in range(8)))' 2>/dev/null || true)
+    fi
+    if [[ ${#pw} -ne 8 ]]; then
+        pw=$(dd if=/dev/urandom bs=128 count=1 2>/dev/null | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-8 || true)
+    fi
+    [[ ${#pw} -eq 8 ]] || return 1
+    printf '%s' "$pw"
+}
+
+# Helper: detect container/host primary LAN IP for non-loopback origin & URL hints
+_detect_local_ip() {
+    local ip_out=""
+    if command -v ip &>/dev/null; then
+        ip_out=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}' || true)
+        if [[ -z "$ip_out" ]] && command -v hostname &>/dev/null; then
+            ip_out=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+        fi
+    elif command -v hostname &>/dev/null; then
+        ip_out=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+    fi
+    ip_out="${ip_out#"${ip_out%%[![:space:]]*}"}"
+    ip_out="${ip_out%"${ip_out##*[![:space:]]}"}"
+    printf '%s' "$ip_out"
+}
+
+# Helper: write lightweight websockify Origin-checking auth plugin (blocks CSWSH)
+_write_origin_plugin() {
+    local dest="$1"
+    (umask 077 && cat <<'PYEOF' > "$dest")
+import urllib.parse
+
+try:
+    from websockify.auth_plugins import AuthenticationError
+except ImportError:
+    class AuthenticationError(Exception):
+        def __init__(self, log_msg=None, response_code=403, response_headers=None, response_msg=None):
+            self.code = response_code
+            self.headers = response_headers or {}
+            self.msg = response_msg
+            super().__init__(f"{self.code} {log_msg or response_msg}")
+
+
+def _normalize_origin(raw):
+    if not raw or not isinstance(raw, str):
+        return None
+    val = raw.strip()
+    if not val or val.lower() == "null":
+        return None
+    parsed = urllib.parse.urlsplit(val)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        return None
+    if not parsed.hostname or parsed.username or parsed.password:
+        return None
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    default_port = 443 if scheme == "https" else 80
+    eff_port = port if port is not None else default_port
+    host = parsed.hostname.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{scheme}://{host}:{eff_port}"
+
+
+class OriginAuthPlugin:
+    def __init__(self, src=None):
+        self.allowed = set()
+        if src:
+            for item in src.split():
+                norm = _normalize_origin(item)
+                if norm:
+                    self.allowed.add(norm)
+
+    def authenticate(self, headers, target_host, target_port):
+        origin = None
+        if hasattr(headers, "get"):
+            origin = headers.get("Origin") or headers.get("origin")
+            if origin is None and hasattr(headers, "items"):
+                for k, v in headers.items():
+                    if k.lower() == "origin":
+                        origin = v
+                        break
+        norm = _normalize_origin(origin)
+        if not norm or norm not in self.allowed:
+            raise AuthenticationError(
+                log_msg=f"Rejected WebSocket Origin: {origin!r}",
+                response_code=403,
+                response_msg="Forbidden: invalid WebSocket Origin",
+            )
+PYEOF
+    chmod 0600 "$dest"
+}
+
+# Create private per-session runtime dir (0700) for VNC auth & Origin plugin
+VDI_RUNTIME_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/agy-vdi.XXXXXX")"
+chmod 0700 "$VDI_RUNTIME_DIR"
+
+VNC_PASSWORD="$(_generate_vnc_password)" || {
+    echo -e "${RED}[ERROR] Failed to generate random VNC session password.${NC}" >&2
+    vdi_log "ERROR" "Failed to generate random VNC session password"
+    vdi_log "EXIT" "rc=1 password generation failed"
+    exit 1
+}
+
+VNC_PASSWD_FILE="${VDI_RUNTIME_DIR}/vnc.passwd"
+(umask 077 && : > "$VNC_PASSWD_FILE")
+chmod 0600 "$VNC_PASSWD_FILE"
+if ! x11vnc -storepasswd "$VNC_PASSWORD" "$VNC_PASSWD_FILE" >/dev/null 2>&1; then
+    echo -e "${RED}[ERROR] Failed to initialize VNC password file via x11vnc -storepasswd.${NC}" >&2
+    vdi_log "ERROR" "x11vnc -storepasswd failed; aborting VDI startup"
+    vdi_log "EXIT" "rc=1 storepasswd failed"
+    exit 1
+fi
+chmod 0600 "$VNC_PASSWD_FILE"
+
+# Persist per-session password in private state dir (0600, never /tmp, never logged)
+(umask 077 && mkdir -p "$VDI_STATE_DIR" && printf '%s\n' "$VNC_PASSWORD" > "$VDI_SECRET_FILE")
+chmod 0700 "$VDI_STATE_DIR" 2>/dev/null || true
+chmod 0600 "$VDI_SECRET_FILE"
+
+# 3. Start x11vnc server (per-session -rfbauth; clipboard/file-transfer disabled by default)
+X11VNC_ARGS=(
+    -display ":${DISPLAY_PORT}"
+    -listen 127.0.0.1
+    -rfbport "${VNC_PORT}"
+    -rfbauth "${VNC_PASSWD_FILE}"
+    -forever
+    -shared
+    -quiet
+)
+if [[ "$ALLOW_CLIPBOARD" != "1" && "$ALLOW_CLIPBOARD" != "true" ]]; then
+    X11VNC_ARGS+=(-nosel -nofilexfer)
+fi
+
+echo -e "${BLUE}[INFO] Starting x11vnc server (listening on localhost with per-session VNC auth)...${NC}"
+vdi_log "CMD" "x11vnc ${X11VNC_ARGS[*]}"
+x11vnc "${X11VNC_ARGS[@]}" &
 X11VNC_PID=$!
 vdi_log "INFO" "x11vnc started (pid=${X11VNC_PID})"
 sleep 1.5
 wait_for_port "${VNC_PORT}" "x11vnc"
 
-# 4. Start noVNC/websockify bridge
+# 4. Start noVNC/websockify bridge with WebSocket Origin validation and optional TLS
 echo -e "${BLUE}[INFO] Starting noVNC WebSocket bridge on ${LISTEN_ADDR}...${NC}"
-if [[ -d "/usr/share/novnc" ]]; then
-    vdi_log "CMD" "websockify --web /usr/share/novnc/ ${LISTEN_ADDR} 127.0.0.1:${VNC_PORT}"
-    websockify --web /usr/share/novnc/ "${LISTEN_ADDR}" "127.0.0.1:${VNC_PORT}" &
+if [[ -d "${AGY_VDI_NOVNC_DIR:-/usr/share/novnc}" ]]; then
+    ORIGIN_PLUGIN_FILE="${VDI_RUNTIME_DIR}/agy_origin_auth.py"
+    _write_origin_plugin "$ORIGIN_PLUGIN_FILE"
+
+    ALLOWED_ORIGINS_LIST=(
+        "${VDI_SCHEME}://127.0.0.1:${WEB_PORT}"
+        "${VDI_SCHEME}://localhost:${WEB_PORT}"
+        "${VDI_SCHEME}://[::1]:${WEB_PORT}"
+    )
+    local_ip=""
+    local_ip_url=""
+    if ! is_loopback_bind "$BIND_ADDR"; then
+        if [[ "$BIND_ADDR" != "0.0.0.0" && "$BIND_ADDR" != "::" ]]; then
+            ALLOWED_ORIGINS_LIST+=("${VDI_SCHEME}://${LISTEN_ADDR}")
+        else
+            local_ip="$(_detect_local_ip)"
+            if [[ -n "$local_ip" && "$local_ip" != "127.0.0.1" && "$local_ip" != "::1" ]]; then
+                local_ip_url="$local_ip"
+                [[ "$local_ip_url" == *:* ]] && local_ip_url="[${local_ip_url}]"
+                ALLOWED_ORIGINS_LIST+=("${VDI_SCHEME}://${local_ip_url}:${WEB_PORT}")
+            fi
+        fi
+    fi
+    for _origin in "${EXTRA_ALLOWED_ORIGINS[@]:-}"; do
+        [[ -n "$_origin" ]] && ALLOWED_ORIGINS_LIST+=("$_origin")
+    done
+    ALLOWED_ORIGINS="${ALLOWED_ORIGINS_LIST[*]}"
+
+    WEBSOCKIFY_ARGS=(
+        --auth-plugin agy_origin_auth.OriginAuthPlugin
+        --auth-source "${ALLOWED_ORIGINS}"
+    )
+    if [[ "$TLS_ENABLED" == "true" ]]; then
+        WEBSOCKIFY_ARGS+=(--cert "${TLS_CERT}" --key "${TLS_KEY}" --ssl-only)
+    fi
+
+    vdi_log "CMD" "websockify --web /usr/share/novnc/ ${WEBSOCKIFY_ARGS[*]} ${LISTEN_ADDR} 127.0.0.1:${VNC_PORT}"
+    PYTHONPATH="${VDI_RUNTIME_DIR}${PYTHONPATH:+:${PYTHONPATH}}" \
+        websockify --web /usr/share/novnc/ "${WEBSOCKIFY_ARGS[@]}" "${LISTEN_ADDR}" "127.0.0.1:${VNC_PORT}" &
     WEBSOCKIFY_PID=$!
     vdi_log "INFO" "websockify started (pid=${WEBSOCKIFY_PID})"
 else
@@ -560,37 +835,35 @@ fi
 sleep 1.5
 wait_for_port "${WEB_PORT}" "websockify"
 
-vdi_log "INFO" "VDI ready at http://127.0.0.1:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify (bind=${BIND_ADDR})"
+vdi_log "INFO" "VDI ready at ${VDI_SCHEME}://127.0.0.1:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify (bind=${BIND_ADDR}, tls=${TLS_ENABLED}, clipboard=${ALLOW_CLIPBOARD})"
 
 echo -e "\n${GREEN}==================================================${NC}"
 echo -e "${GREEN}  agy-box VDI virtual desktop is running!         ${NC}"
 echo -e "${GREEN}==================================================${NC}"
 echo -e "${BLUE}Access the desktop inside your web browser at:${NC}"
-echo -e "👉 ${GREEN}http://127.0.0.1:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify${NC}"
+echo -e "👉 ${GREEN}${VDI_SCHEME}://127.0.0.1:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify${NC}"
+if [ -t 1 ]; then
+    echo -e "${BLUE}Session VNC password:${NC} ${GREEN}${VNC_PASSWORD}${NC}"
+else
+    echo -e "${BLUE}[INFO] Session VNC password stored in ${VDI_SECRET_FILE} (mode 0600).${NC}"
+fi
+unset VNC_PASSWORD
 
 if is_loopback_bind "$BIND_ADDR"; then
     echo ""
-    echo -e "${BLUE}[INFO] VDI is bound to loopback (${LISTEN_ADDR}) without a password.${NC}"
+    echo -e "${BLUE}[INFO] VDI is bound to loopback (${LISTEN_ADDR}) with per-session VNC authentication and WebSocket Origin validation.${NC}"
     echo -e "${BLUE}For remote hosts, forward via SSH tunnel: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} <host>${NC}"
 else
-    # Detect host/container primary LAN IP address
-    local_ip=""
-    if command -v ip &>/dev/null; then
-        local_ip=$(ip route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}' || true)
-        if [[ -z "$local_ip" ]] && command -v hostname &>/dev/null; then
-            local_ip=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
-        fi
-    elif command -v hostname &>/dev/null; then
-        local_ip=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
-    fi
-    local_ip=$(echo "${local_ip:-}" | xargs 2>/dev/null || true)
-
-    if [[ -n "$local_ip" && "$local_ip" != "127.0.0.1" ]]; then
-        echo -e "👉 ${GREEN}http://${local_ip}:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify${NC} (LAN Access)"
+    if [[ -n "${local_ip_url:-}" ]]; then
+        echo -e "👉 ${GREEN}${VDI_SCHEME}://${local_ip_url}:${WEB_PORT}/vnc.html?autoconnect=true&resize=scale&path=websockify${NC} (LAN Access)"
     fi
     echo ""
-    echo -e "${YELLOW}[WARNING] Security Notice: VDI is listening on ${LISTEN_ADDR} without a password.${NC}"
-    echo -e "${YELLOW}Ensure you are on a trusted local network or behind host loopback port publishing.${NC}"
+    if [[ "$TLS_ENABLED" == "true" ]]; then
+        echo -e "${GREEN}[INFO] TLS is enabled on ${LISTEN_ADDR} (--ssl-only) with per-session VNC authentication and Origin validation.${NC}"
+    else
+        echo -e "${YELLOW}[WARNING] Security Notice: VDI is listening on ${LISTEN_ADDR} without TLS (--allow-insecure-remote).${NC}"
+        echo -e "${YELLOW}Ensure you are on a trusted local network or behind host loopback port publishing.${NC}"
+    fi
 fi
 echo ""
 echo -e "${YELLOW}Press [q] or [Ctrl+C] to stop the virtual desktop session.${NC}"

@@ -174,7 +174,7 @@ exit 0
   grep -q "bind=::1" "$HOME/.local/state/agy-box/vdi.log"
 
   # Non-loopback default helper + websockify listen formatting check
-  run bash -c 'grep -q "websockify --web /usr/share/novnc/ \"\${LISTEN_ADDR}\"" ./rootfs/usr/local/bin/agy-vdi'
+  run bash -c 'grep -q '\''websockify --web /usr/share/novnc/ .*"${LISTEN_ADDR}"'\'' ./rootfs/usr/local/bin/agy-vdi'
   [ "$status" -eq 0 ]
   run bash -c 'grep -q "is_loopback_bind \"\$BIND_ADDR\"" ./rootfs/usr/local/bin/agy-vdi'
   [ "$status" -eq 0 ]

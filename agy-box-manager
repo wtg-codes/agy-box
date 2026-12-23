@@ -1761,22 +1761,29 @@ is_vdi_running() {
 }
 
 vdi_ws_ready() {
-  local p="$1" h hdr
+  local p="$1" h hdr s="${3:-http}" tls=()
+  [ "$s" = "https" ] && tls=(-k)
   h=$(_vdi_url_host "${2:-127.0.0.1}")
-  curl -fsS --max-time 2 "http://${h}:${p}/vnc.html" >/dev/null 2>&1 || return 1
-  hdr=$(curl -sSi --max-time 1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Sec-WebSocket-Version: 13" "http://${h}:${p}/websockify" 2>/dev/null || true)
+  curl -fsS "${tls[@]}" --max-time 2 "${s}://${h}:${p}/vnc.html" >/dev/null 2>&1 || return 1
+  hdr=$(curl -sSi "${tls[@]}" --max-time 1 -H "Origin: ${s}://${h}:${p}" -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Sec-WebSocket-Version: 13" "${s}://${h}:${p}/websockify" 2>/dev/null || true)
   [[ "$hdr" == *"101 Switching Protocols"* ]]
 }
 
-_cat_box_vdi_log() {
-  local name="$1" mgr="$2" iso_home="$3" rt="$4"
+_cat_box_state_file() {
+  local name="$1" mgr="$2" iso_home="$3" rt="$4" rel="$5"
   if [ "$mgr" = "distrobox" ]; then
     # shellcheck disable=SC2016
-    "$rt" exec --user "$(id -u):$(id -g)" "$name" sh -c 'cat "$1/.local/state/agy-box/vdi.log" 2>/dev/null' _ "$iso_home"
+    "$rt" exec --user "$(id -u):$(id -g)" "$name" sh -c 'cat "$1/.local/state/agy-box/$2" 2>/dev/null' _ "$iso_home" "$rel"
   else
-    "$rt" exec -u agyuser "$name" cat /home/agyuser/.local/state/agy-box/vdi.log 2>/dev/null
+    "$rt" exec -u agyuser "$name" cat "/home/agyuser/.local/state/agy-box/$rel" 2>/dev/null
   fi
 }
+_read_vdi_secret() {
+  local f="$3/.local/state/agy-box/vdi-session.secret"
+  if [ -r "$f" ]; then head -n1 "$f" 2>/dev/null || true
+  else _cat_box_state_file "$1" "$2" "$3" "$4" "vdi-session.secret" | head -n1 || true; fi
+}
+_cat_box_vdi_log() { _cat_box_state_file "$1" "$2" "$3" "$4" "vdi.log"; }
 
 stop_vdi_session() {
   local name=$1 vport="${2:-}" runtime disp=99
@@ -1788,6 +1795,9 @@ stop_vdi_session() {
   fi
   set_box_log_context "$name" || return 1
   run_logged_silent "$runtime" exec --user 0 "$name" sh -c "$(_vdi_cleanup_sh stop "$disp")" || true
+  local sf
+  sf="$(get_box_home "$name" 2>/dev/null || true)/.local/state/agy-box/vdi-session.secret"
+  [ -e "$sf" ] && { rm -f "$sf" 2>/dev/null || podman unshare rm -f "$sf" 2>/dev/null || true; }
   if ! is_vdi_running "$name"; then
     ui_ok "✓ VDI session for '$name' stopped cleanly."
   else
@@ -1807,120 +1817,59 @@ read_box_state_log() {
 }
 
 vdi_control_panel() {
-  local target_name=$1
-  local vdi_port=$2
-  local url_host="${3:-127.0.0.1}"
-  local isolated_home runtime mgr
+  local target_name=$1 vdi_port=$2 url_host="${3:-127.0.0.1}" scheme="${4:-http}" isolated_home runtime mgr
   isolated_home=$(get_box_home "$target_name") || return 1
   runtime=$(get_runtime 2>/dev/null || echo "podman")
   mgr=$(get_box_manager "$target_name")
-  local url="http://${url_host}:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
+  local url="${scheme}://${url_host}:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
+  local options=("🌐 Open VDI in Browser" "🔑 Show VDI Session Password" "📜 View VDI Log" "⏹️  End VDI Session" "📌 Keep Running in Background & Return to Menu")
   while true; do
     echo ""
-    if is_vdi_running "$target_name"; then
-      echo -e "${GREEN}🟢 VDI Active:${NC} $url"
-    else
-      echo -e "${RED}🔴 VDI Stopped${NC}"
-    fi
-    local options=(
-      "🌐 Open VDI in Browser"
-      "📜 View VDI Log"
-      "⏹️  End VDI Session"
-      "📌 Keep Running in Background & Return to Menu"
-    )
-    local choice
+    if is_vdi_running "$target_name"; then echo -e "${GREEN}🟢 VDI Active:${NC} $url"; else echo -e "${RED}🔴 VDI Stopped${NC}"; fi
+    local choice="" opt=""
     if command -v gum >/dev/null 2>&1; then
       choice=$(gum choose --header "VDI Session Management ($target_name):" "${options[@]}")
     else
-      echo "1) Open VDI in Browser"
-      echo "2) View VDI Log"
-      echo "3) End VDI Session"
-      echo "4) Keep Running in Background & Return to Menu"
-      read -r -p "Choice [1-4]: " opt
-      case "$opt" in
-        1) choice="🌐 Open VDI in Browser" ;;
-        2) choice="📜 View VDI Log" ;;
-        3) choice="⏹️  End VDI Session" ;;
-        *) choice="📌 Keep Running in Background & Return to Menu" ;;
-      esac
+      printf '1) Open VDI in Browser\n2) Show VDI Session Password\n3) View VDI Log\n4) End VDI Session\n5) Keep Running & Return\n'
+      read -r -p "Choice [1-5]: " opt
+      case "$opt" in [1-5]) choice="${options[opt-1]}" ;; *) choice="${options[4]}" ;; esac
     fi
     case "$choice" in
       "🌐 Open VDI in Browser")
-        if command -v xdg-open >/dev/null 2>&1 && [ -n "${DISPLAY:-${WAYLAND_DISPLAY:-}}" ]; then
-          xdg-open "$url" >/dev/null 2>&1 || true
-        else
-          echo "Open in browser: $url"
-        fi
-        ;;
+        if command -v xdg-open >/dev/null 2>&1 && [ -n "${DISPLAY:-${WAYLAND_DISPLAY:-}}" ]; then xdg-open "$url" >/dev/null 2>&1 || true; else echo "Open in browser: $url"; fi ;;
+      "🔑 Show VDI Session Password")
+        local pw; pw=$(_read_vdi_secret "$target_name" "$mgr" "$isolated_home" "$runtime")
+        [ -n "$pw" ] && echo -e "VDI Session Password: ${GREEN}${pw}${NC}" || echo "(no active session password found)" ;;
       "📜 View VDI Log")
         echo -e "${CYAN}=== VDI Log for '$target_name' ===${NC}"
-        if ! read_box_state_log 120 "$isolated_home/.local/state/agy-box/vdi.log"; then
-          _cat_box_vdi_log "$target_name" "$mgr" "$isolated_home" "$runtime" || echo "(no log found)"
-        fi
-        echo -e "${CYAN}=================================${NC}"
-        ;;
-      "⏹️  End VDI Session")
-        stop_vdi_session "$target_name" "$vdi_port"
-        break
-        ;;
-      *)
-        break
-        ;;
+        read_box_state_log 120 "$isolated_home/.local/state/agy-box/vdi.log" || _cat_box_vdi_log "$target_name" "$mgr" "$isolated_home" "$runtime" || echo "(no log found)"
+        echo -e "${CYAN}=================================${NC}" ;;
+      "⏹️  End VDI Session") stop_vdi_session "$target_name" "$vdi_port"; break ;;
+      *) break ;;
     esac
   done
 }
 
 cmd_desktop() {
   load_config
-  local selector=""
-  local vdi_args=()
-  local stop_action=false
-  local status_action=false
-  local detach=false
-  local custom_port=""
-  local custom_bind=""
-  local expose_vdi=false
+  local selector="" vdi_args=() stop_action=false status_action=false detach=false custom_port="" custom_bind="" expose_vdi=false vdi_cert="" vdi_key="" allow_insecure=false
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --stop)
-        stop_action=true
-        shift
-        ;;
-      --status)
-        status_action=true
-        shift
-        ;;
-      -d|--detach)
-        detach=true
-        shift
-        ;;
-      --expose-vdi)
-        expose_vdi=true
-        shift
-        ;;
-      -b|--bind)
-        if [ $# -lt 2 ]; then
-          ui_error "❌ Error: --bind requires an IP address argument."
-          exit 1
-        fi
-        custom_bind="$2"
-        shift 2
-        ;;
+      --stop) stop_action=true; shift ;;
+      --status) status_action=true; shift ;;
+      -d|--detach) detach=true; shift ;;
+      --expose-vdi) expose_vdi=true; shift ;;
+      --allow-insecure-remote) allow_insecure=true; vdi_args+=("--allow-insecure-remote"); shift ;;
+      --allow-clipboard) vdi_args+=("--allow-clipboard"); shift ;;
+      --cert) _need_arg "$1" $#; vdi_cert="$2"; vdi_args+=("--cert" "$2"); shift 2 ;;
+      --key) _need_arg "$1" $#; vdi_key="$2"; vdi_args+=("--key" "$2"); shift 2 ;;
+      --allow-origin) _need_arg "$1" $#; vdi_args+=("--allow-origin" "$2"); shift 2 ;;
+      -b|--bind) _need_arg "$1" $#; custom_bind="$2"; shift 2 ;;
       -p|--port) _need_arg "$1" $#; custom_port="$2"; vdi_args+=("-p" "$2"); shift 2 ;;
       -r|--resolution) _need_arg "$1" $#; vdi_args+=("-r" "$2"); shift 2 ;;
-      -*)
-        vdi_args+=("$1")
-        shift
-        ;;
-      *)
-        if [ -z "$selector" ]; then
-          selector="$1"
-        else
-          vdi_args+=("$1")
-        fi
-        shift
-        ;;
+      -*) vdi_args+=("$1"); shift ;;
+      *) if [ -z "$selector" ]; then selector="$1"; else vdi_args+=("$1"); fi; shift ;;
     esac
   done
 
@@ -1928,37 +1877,27 @@ cmd_desktop() {
   target_name=$(resolve_target_box "$selector") || exit 1
   set_box_log_context "$target_name" || exit 1
 
-  local vdi_port=6080
-  if [ -n "$custom_port" ]; then
-    vdi_port="$custom_port"
-  else
-    vdi_port=$((6080 + $(calculate_box_port_offset "$target_name")))
-  fi
+  local vdi_port="${custom_port:-$((6080 + $(calculate_box_port_offset "$target_name")))}"
   if [[ ! "$vdi_port" =~ ^[0-9]+$ ]] || (( 10#$vdi_port < 1024 || 10#$vdi_port > 65535 )); then
-    ui_error "❌ Error: Invalid VDI port '$vdi_port' (expected integer 1024..65535)."
-    return 1
+    ui_error "❌ Error: Invalid VDI port '$vdi_port' (expected integer 1024..65535)."; return 1
   fi
   vdi_port=$((10#$vdi_port))
   local vdi_disp=$((99 + vdi_port - 6080))
-  if (( vdi_disp < 10 )); then
-    ui_error "❌ Error: Derived display :${vdi_disp} out of safe range for port ${vdi_port}."
-    return 1
-  fi
+  (( vdi_disp < 10 )) && { ui_error "❌ Error: Derived display :${vdi_disp} out of safe range for port ${vdi_port}."; return 1; }
+  [ "$stop_action" = "true" ] && { stop_vdi_session "$target_name" "$vdi_port"; return 0; }
 
-  if [ "$stop_action" = "true" ]; then
-    stop_vdi_session "$target_name" "$vdi_port"
-    return 0
-  fi
-
-  local eff_bind="${custom_bind:-${AGY_VDI_BIND:-127.0.0.1}}"
+  local eff_bind="${custom_bind:-${AGY_VDI_BIND:-127.0.0.1}}" vdi_scheme="http" url_host
   [ "$expose_vdi" = "true" ] && eff_bind="0.0.0.0"
-  local url_host
+  if { [ -n "$vdi_cert" ] && [ -z "$vdi_key" ]; } || { [ -z "$vdi_cert" ] && [ -n "$vdi_key" ]; }; then
+    ui_error "❌ Error: Both --cert and --key are required to enable TLS."; return 1
+  fi
+  [ -n "$vdi_cert" ] && vdi_scheme="https"
   url_host=$(_vdi_url_host "$eff_bind")
 
   if [ "$status_action" = "true" ]; then
     if is_vdi_running "$target_name"; then
       echo "🟢 VDI is running for '$target_name' on port $vdi_port"
-      echo "URL: http://${url_host}:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
+      echo "URL: ${vdi_scheme}://${url_host}:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
     else
       echo "⚪ VDI is stopped for '$target_name'"
     fi
@@ -1971,7 +1910,7 @@ cmd_desktop() {
   mgr=$(get_box_manager "$target_name")
 
   local already_active=false
-  if is_vdi_running "$target_name" && vdi_ws_ready "$vdi_port" "$eff_bind"; then
+  if is_vdi_running "$target_name" && vdi_ws_ready "$vdi_port" "$eff_bind" "$vdi_scheme"; then
     already_active=true
   fi
 
@@ -2009,8 +1948,17 @@ cmd_desktop() {
       _check_bind "$ws_bind" || return 1
       eff_bind="$ws_bind"
       url_host=$(_vdi_url_host "$eff_bind")
+      local ws_extra=()
       if ! is_loopback_bind "$ws_bind"; then
-        ui_warn "⚠️  Exposing unauthenticated noVNC VDI on ${ws_bind}:${vdi_port}! Ensure you are on a trusted network or use an SSH tunnel."
+        if [ -z "$vdi_cert" ]; then
+          if [ "$expose_vdi" = "true" ] || [ "$allow_insecure" = "true" ]; then
+            ui_warn "⚠️  Exposing unauthenticated noVNC VDI on ${ws_bind}:${vdi_port}! Ensure you are on a trusted network or use an SSH tunnel."
+            [ "$allow_insecure" != "true" ] && ws_extra+=("--allow-insecure-remote")
+          else
+            ui_error "❌ Error: Refusing non-loopback VDI bind '${ws_bind}' without TLS (--cert/--key) or --allow-insecure-remote."
+            return 1
+          fi
+        fi
       fi
 
       local km="${AGY_KEYRING_MODE:-host}"
@@ -2031,7 +1979,7 @@ cmd_desktop() {
       fi
 
       echo -e "Starting VDI Virtual Desktop inside ${CYAN}$target_name${NC} (Workstation)..."
-      run_logged_quiet_stdout "$runtime" exec -d --user "$(id -u):$(id -g)" "${env_flags[@]}" -w "$isolated_home" "$target_name" sh -c "$vdi_launch_cmd" _ -p "$vdi_port" "${clean_vdi_args[@]}" --bind "$ws_bind"
+      run_logged_quiet_stdout "$runtime" exec -d --user "$(id -u):$(id -g)" "${env_flags[@]}" -w "$isolated_home" "$target_name" sh -c "$vdi_launch_cmd" _ -p "$vdi_port" "${clean_vdi_args[@]}" --bind "$ws_bind" "${ws_extra[@]}"
     else
       local sb_bind="${custom_bind:-0.0.0.0}"
       if [ "$expose_vdi" = "true" ]; then
@@ -2044,6 +1992,11 @@ cmd_desktop() {
       fi
       eff_bind="$sb_bind"
       url_host=$(_vdi_url_host "$eff_bind")
+      local sb_extra=()
+      [ -z "$vdi_cert" ] && [ "$allow_insecure" != "true" ] && sb_extra+=("--allow-insecure-remote")
+      if [ "$vdi_port" != "6080" ]; then
+        sb_extra+=("--allow-origin" "${vdi_scheme}://127.0.0.1:${vdi_port}" "--allow-origin" "${vdi_scheme}://localhost:${vdi_port}" "--allow-origin" "${vdi_scheme}://[::1]:${vdi_port}")
+      fi
       if [ "$runtime" = "podman" ] && [ -d "$isolated_home" ] && _is_safe_box_home "$isolated_home"; then
         run_logged_silent podman unshare chown -R 9000:9000 "$isolated_home" || true
       fi
@@ -2051,7 +2004,7 @@ cmd_desktop() {
         run_step "Starting container '$target_name'..." "$runtime" start "$target_name"
       fi
       echo -e "Starting VDI Virtual Desktop inside ${CYAN}$target_name${NC} (Sandbox)..."
-      run_logged_quiet_stdout "$runtime" exec -d -e HOME=/home/agyuser -u agyuser -w /home/agyuser "$target_name" sh -c "$vdi_launch_cmd" _ -p 6080 "${clean_vdi_args[@]}" --bind "$sb_bind"
+      run_logged_quiet_stdout "$runtime" exec -d -e HOME=/home/agyuser -u agyuser -w /home/agyuser "$target_name" sh -c "$vdi_launch_cmd" _ -p 6080 "${clean_vdi_args[@]}" --bind "$sb_bind" "${sb_extra[@]}"
     fi
 
     local vdi_ready=false
@@ -2060,7 +2013,7 @@ cmd_desktop() {
     local vdi_timeout="${AGY_VDI_TIMEOUT:-20}"
     while true; do
       if is_vdi_running "$target_name"; then
-        if [ -n "${BATS_VERSION:-}" ] || [ -n "${BATS_TEST_FILENAME:-}" ] || vdi_ws_ready "$vdi_port" "$eff_bind"; then
+        if [ -n "${BATS_VERSION:-}" ] || [ -n "${BATS_TEST_FILENAME:-}" ] || vdi_ws_ready "$vdi_port" "$eff_bind" "$vdi_scheme"; then
           vdi_ready=true
           break
         fi
@@ -2086,8 +2039,13 @@ cmd_desktop() {
     fi
   fi
 
-  local desktop_url="http://${url_host}:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
+  local desktop_url="${vdi_scheme}://${url_host}:${vdi_port}/vnc.html?autoconnect=true&resize=scale&path=websockify"
   echo -e "VDI Desktop is accessible at: ${GREEN}${desktop_url}${NC}"
+  local vdi_pw
+  vdi_pw=$(_read_vdi_secret "$target_name" "$mgr" "$isolated_home" "$runtime")
+  if [ -n "$vdi_pw" ]; then
+    echo -e "VDI Session Password: ${GREEN}${vdi_pw}${NC} (mode 0600 in box state dir; not logged)"
+  fi
 
   if [ "$detach" = "true" ] || [ ! -t 0 ] || [ ! -t 1 ]; then
     return 0
@@ -2097,7 +2055,7 @@ cmd_desktop() {
     xdg-open "$desktop_url" >/dev/null 2>&1 || true
   fi
 
-  vdi_control_panel "$target_name" "$vdi_port" "$url_host"
+  vdi_control_panel "$target_name" "$vdi_port" "$url_host" "$vdi_scheme"
 }
 
 # --- Enter, Update & Clean ---
