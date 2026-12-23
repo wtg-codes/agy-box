@@ -139,18 +139,18 @@ case "$arch" in
     x86_64)
         CLI_ARCH="linux-x64"
         CLI_TARBALL="cli_linux_x64.tar.gz"
-        CLI_SHA512="30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0"
+        CLI_SHA512="97ce6d696c04f8cc871a92097c043e0f9d092298963a7ec2af8d9b5f72d83dc2b62ebb067fbf2ab8d4d06bbabb91408504dbfd24f93f557fd39d40088cdae971"
         HUB_ARCH="linux-x64"
-        HUB_SHA256="3d676365baf5620584ddd81e14f25b62d6886f8dd75305ec06d2827cbf8987b2"
+        HUB_SHA256="33bbb3033bc1eb97157d122200b7a6bfdf0b5fc50e0e55c5a3eca4b197f3b1f6"
         UV_TRIPLE="x86_64-unknown-linux-musl"
         UV_SHA256="287491da03f2a785c70fa75b13e1f849918c2f2b5415fe84876b8214eeb792f9"
         ;;
     aarch64|arm64)
         CLI_ARCH="linux-arm"
         CLI_TARBALL="cli_linux_arm64.tar.gz"
-        CLI_SHA512="285b61051acd1d6ff45caf837e7ec8c967fd19ebaae3f9f497f1e1518d90c7eed0cff59a5d210d59f52488655868e405f4fef4cd3d9c9908cd7288edf75cd474"
+        CLI_SHA512="5c5bdf9015fb5df32726e4e79d87ff19739288135281958f8c79291e2b14421283a454c3933600cc11dc0e4bc905bc62103d09df5b53046604afea968a35d05d"
         HUB_ARCH="linux-arm"
-        HUB_SHA256="0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
+        HUB_SHA256="0bc36375fb24025f8391bd65de7789f9c0a28c26f5f80572a5052e6cbb36a7b4"
         UV_TRIPLE="aarch64-unknown-linux-musl"
         UV_SHA256="2d3ec076a0c4c0e8250bb6418c44080828b544f1a3be0b6e46adf9fb6923de45"
         ;;
@@ -234,10 +234,10 @@ ensure_default_settings() {
     fi
 }
 
-# --- 1. Google Antigravity (Agent UI) (2.42.0 Tarball) ----------------------
+# --- 1. Google Antigravity (Agent UI) (2.43.0 Tarball) ----------------------
 step "Installing Google Antigravity (Agent UI)"
-IDE_VERSION="2.42.0"
-IDE_EXEC_ID="6194469217894400"
+IDE_VERSION="2.43.0"
+IDE_EXEC_ID="5263520628080640"
 IDE_URL="https://storage.googleapis.com/antigravity-public/antigravity-hub/${IDE_VERSION}-${IDE_EXEC_ID}/${HUB_ARCH}/Antigravity.tar.gz"
 install_app_tarball "$IDE_URL" "$HUB_SHA256" "$SHARE_DIR/antigravity"
 
@@ -354,10 +354,10 @@ elif [ -n "${HOME:-}" ]; then
 fi
 
 
-# --- 3. Antigravity CLI (1.6.1 Tarball) -------------------------------------
+# --- 3. Antigravity CLI (1.6.2 Tarball) -------------------------------------
 step "Installing Antigravity CLI (agy)"
-CLI_VERSION="1.6.1"
-CLI_EXEC_ID="5833254750781440"
+CLI_VERSION="1.6.2"
+CLI_EXEC_ID="5702762789470208"
 CLI_URL="https://storage.googleapis.com/antigravity-public/antigravity-cli/${CLI_VERSION}-${CLI_EXEC_ID}/${CLI_ARCH}/${CLI_TARBALL}"
 
 download_verify "$CLI_URL" sha512 "$CLI_SHA512" "$WORK_DIR/$CLI_TARBALL"
