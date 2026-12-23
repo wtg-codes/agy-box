@@ -3,7 +3,7 @@
 # agy-install-toolchain  (source: scripts/install-agent-toolchain.sh)
 #
 # Installs or updates the Antigravity agent toolchain (Agent UI, agy CLI,
-# SDK, ADK).
+# SDK, ADK, gwscli).
 #
 # Modes:
 #   --system   Installs system-wide into /opt and /usr/local/bin (requires root).
@@ -12,11 +12,12 @@
 #   (default)  Installs or updates for the CURRENT user into $HOME/.local.
 #              Run as normal non-root user inside the box.
 #
-# It installs (all versions pinned, downloads verified by checksum):
+# It installs:
 #   - Google Antigravity (Agent UI)  /opt/antigravity     -> /usr/local/bin/antigravity
 #   - Antigravity CLI                /usr/local/bin/agy
 #   - Antigravity SDK                google-antigravity==0.1.24
 #   - Google ADK                     google-adk==2.1.0    -> /usr/local/bin/adk
+#   - Google Workspace CLI (gwscli)  /usr/local/bin/gwscli (official dl.google.com binary)
 #
 # Safe to re-run (idempotent): every component is re-installed at its pinned
 # version, existing user settings are preserved, and binaries are replaced
@@ -50,7 +51,7 @@ usage() {
 Usage: ${PROG} [--system] [-h|--help]
 
 Install or update the Antigravity agent toolchain (Agent UI, agy CLI,
-SDK, ADK).
+SDK, ADK, gwscli).
   --system   Install system-wide into /opt and /usr/local/bin (requires root).
              Used during image build so Syft produces an authentic SBOM.
   (no flag)  Install into \$HOME/.local for the current user. Safe to re-run.
@@ -144,6 +145,7 @@ case "$arch" in
         HUB_SHA256="3d676365baf5620584ddd81e14f25b62d6886f8dd75305ec06d2827cbf8987b2"
         UV_TRIPLE="x86_64-unknown-linux-musl"
         UV_SHA256="287491da03f2a785c70fa75b13e1f849918c2f2b5415fe84876b8214eeb792f9"
+        GWSCLI_PLATFORM="linux"
         ;;
     aarch64|arm64)
         CLI_ARCH="linux-arm"
@@ -153,6 +155,7 @@ case "$arch" in
         HUB_SHA256="0c1208bbbdaec55b5df080f0964d0ad9175d13e3d70def82fe4858d549d89175"
         UV_TRIPLE="aarch64-unknown-linux-musl"
         UV_SHA256="2d3ec076a0c4c0e8250bb6418c44080828b544f1a3be0b6e46adf9fb6923de45"
+        GWSCLI_PLATFORM="linux_arm64"
         ;;
     *)
         die "unsupported architecture '${arch}': must be x86_64 or aarch64."
@@ -172,7 +175,13 @@ fi
 mkdir -p "$BIN_DIR" "$SHARE_DIR"
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/agy-toolchain.XXXXXX")"
-cleanup() { rm -rf "$WORK_DIR"; }
+GWSCLI_STAGING=""
+cleanup() {
+    rm -rf "$WORK_DIR"
+    if [ -n "${GWSCLI_STAGING:-}" ]; then
+        rm -f "$GWSCLI_STAGING"
+    fi
+}
 trap cleanup EXIT
 
 # download_verify <url> <sha256|sha512> <hash> <dest-file>
@@ -1638,10 +1647,45 @@ else
 fi
 
 
+# --- 8. Google Workspace CLI (gwscli) ----------------------------------------
+step "Installing Google Workspace CLI (gwscli)"
+GWSCLI_BASE_URL="https://dl.google.com/workspace-cli"
+GWSCLI_URL="${GWSCLI_BASE_URL}/${GWSCLI_PLATFORM}/gwscli"
+GWSCLI_STAGING="$BIN_DIR/gwscli.new"
+if [ "$MODE" = "system" ]; then
+    GWSCLI_DOC_DIR="/usr/local/share/gwscli"
+else
+    GWSCLI_DOC_DIR="$HOME/.gwscli"
+fi
+
+rm -f "$GWSCLI_STAGING"
+if [ -n "${GWSCLI_SHA256:-}" ]; then
+    download_verify "$GWSCLI_URL" sha256 "$GWSCLI_SHA256" "$WORK_DIR/gwscli"
+else
+    run_tc_cmd curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 5 --max-time 600 --retry 5 --retry-delay 2 "$GWSCLI_URL" -o "$WORK_DIR/gwscli"
+fi
+cp "$WORK_DIR/gwscli" "$GWSCLI_STAGING"
+chmod 0755 "$GWSCLI_STAGING"
+if ! run_tc_cmd "$GWSCLI_STAGING" version >/dev/null; then
+    rm -f "$GWSCLI_STAGING"
+    die "downloaded gwscli binary (${GWSCLI_PLATFORM}) failed 'gwscli version' smoke check."
+fi
+mv -f "$GWSCLI_STAGING" "$BIN_DIR/gwscli"
+GWSCLI_STAGING=""
+tc_log "[INFO] Installed Google Workspace CLI binary ${BIN_DIR}/gwscli (${GWSCLI_PLATFORM})"
+
+mkdir -p "$GWSCLI_DOC_DIR"
+run_tc_cmd curl -fsSL --proto '=https' --tlsv1.2 --http1.1 --connect-timeout 5 --max-time 120 --retry 5 --retry-delay 2 "${GWSCLI_BASE_URL}/NOTICES.txt" -o "$WORK_DIR/gwscli-NOTICES.txt"
+cp "$WORK_DIR/gwscli-NOTICES.txt" "$GWSCLI_DOC_DIR/NOTICES.txt.new"
+chmod 0644 "$GWSCLI_DOC_DIR/NOTICES.txt.new"
+mv -f "$GWSCLI_DOC_DIR/NOTICES.txt.new" "$GWSCLI_DOC_DIR/NOTICES.txt"
+tc_log "[INFO] Installed gwscli third-party notices ${GWSCLI_DOC_DIR}/NOTICES.txt"
+
+
 # --- Verify -------------------------------------------------------------------
 step "Verifying installation"
 missing=0
-for bin in antigravity agy adk; do
+for bin in antigravity agy adk gwscli; do
     if [ ! -x "$BIN_DIR/$bin" ]; then
         echo "${PROG}: ERROR: expected executable $BIN_DIR/$bin is missing." >&2
         missing=$((missing + 1))
