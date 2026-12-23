@@ -1,0 +1,203 @@
+# Grype vulnerability scan policy for agy-box (.github/workflows/ci.yml).
+#
+# CI runs Grype with `--only-fixed --fail-on critical` against each architecture's
+# SPDX SBOM. Only upstream pre-compiled / distro-packaged binary CVEs that cannot
+# be patched inside this repository are ignored here. Every rule is narrowly
+# scoped by (vulnerability, package.name, package.version, package.type) so any
+# new Critical CVE or unreviewed binary bump fails CI immediately.
+#
+# Review-by: 2027-03-22 (90 days from baseline audit of CI run 50916901152).
+
+ignore:
+  # /usr/lib/node_modules/npm/node_modules/cross-spawn/package.json
+  # Bundled inside NodeSource nodejs 24's npm distribution; cannot be upgraded
+  # independently without replacing the upstream nodejs package.
+  # Review-by: 2027-03-22
+  - vulnerability: GHSA-ghv9-86vm-4v8m
+    package:
+      name: cross-spawn
+      version: 7.0.6
+      type: npm
+
+  # /usr/local/bin/k9s (upstream pre-compiled Go binary v0.50.18)
+  # Wait for upstream k9s release rebuilt with patched Go stdlib/modules.
+  # Review-by: 2027-03-22
+  - vulnerability: GO-2026-6888
+    package:
+      name: github.com/andybalholm/brotli
+      version: v1.2.0
+      type: go-module
+  - vulnerability: GHSA-5cgq-3rg8-m6cv
+    package:
+      name: golang.org/x/crypto
+      version: v0.46.0
+      type: go-module
+  - vulnerability: GHSA-89gr-r52h-f8rx
+    package:
+      name: golang.org/x/crypto
+      version: v0.46.0
+      type: go-module
+  - vulnerability: GHSA-f5wc-c3c7-36mc
+    package:
+      name: golang.org/x/crypto
+      version: v0.46.0
+      type: go-module
+  - vulnerability: GHSA-jppx-rxg9-jmrx
+    package:
+      name: golang.org/x/crypto
+      version: v0.46.0
+      type: go-module
+  - vulnerability: GHSA-rm3j-f69w-wqmq
+    package:
+      name: golang.org/x/crypto
+      version: v0.46.0
+      type: go-module
+  - vulnerability: GHSA-vgwf-h737-ff37
+    package:
+      name: golang.org/x/crypto
+      version: v0.46.0
+      type: go-module
+  - vulnerability: GHSA-x527-x647-q7gg
+    package:
+      name: golang.org/x/crypto
+      version: v0.46.0
+      type: go-module
+  - vulnerability: GO-2026-6612
+    package:
+      name: golang.org/x/net
+      version: v0.48.0
+      type: go-module
+  - vulnerability: GHSA-p77j-4mvh-x3m3
+    package:
+      name: google.golang.org/grpc
+      version: v1.74.0
+      type: go-module
+
+  # /usr/local/bin/k9s and /usr/bin/gum (compiled with Go 1.25.1)
+  # Wait for upstream k9s and Charm gum releases rebuilt on Go 1.26.9+.
+  # Review-by: 2027-03-22
+  - vulnerability: GO-2026-4337
+    package:
+      name: stdlib
+      version: go1.25.1
+      type: go-module
+  - vulnerability: GO-2026-6604
+    package:
+      name: stdlib
+      version: go1.25.1
+      type: go-module
+  - vulnerability: GO-2026-6612
+    package:
+      name: stdlib
+      version: go1.25.1
+      type: go-module
+
+  # /usr/bin/gum (Charm apt package pre-compiled Go binary)
+  # Review-by: 2027-03-22
+  - vulnerability: GO-2026-6612
+    package:
+      name: golang.org/x/net
+      version: v0.40.0
+      type: go-module
+
+  # /usr/local/bin/helm (upstream pre-compiled Go binary)
+  # Wait for upstream Helm release rebuilt on Go 1.26.9+ and x/crypto 0.52.0+.
+  # Review-by: 2027-03-22
+  - vulnerability: GHSA-5cgq-3rg8-m6cv
+    package:
+      name: golang.org/x/crypto
+      version: v0.49.0
+      type: go-module
+  - vulnerability: GHSA-89gr-r52h-f8rx
+    package:
+      name: golang.org/x/crypto
+      version: v0.49.0
+      type: go-module
+  - vulnerability: GHSA-f5wc-c3c7-36mc
+    package:
+      name: golang.org/x/crypto
+      version: v0.49.0
+      type: go-module
+  - vulnerability: GHSA-jppx-rxg9-jmrx
+    package:
+      name: golang.org/x/crypto
+      version: v0.49.0
+      type: go-module
+  - vulnerability: GHSA-rm3j-f69w-wqmq
+    package:
+      name: golang.org/x/crypto
+      version: v0.49.0
+      type: go-module
+  - vulnerability: GHSA-vgwf-h737-ff37
+    package:
+      name: golang.org/x/crypto
+      version: v0.49.0
+      type: go-module
+  - vulnerability: GHSA-x527-x647-q7gg
+    package:
+      name: golang.org/x/crypto
+      version: v0.49.0
+      type: go-module
+  - vulnerability: GO-2026-6612
+    package:
+      name: golang.org/x/net
+      version: v0.52.0
+      type: go-module
+  - vulnerability: GO-2026-6604
+    package:
+      name: stdlib
+      version: go1.25.10
+      type: go-module
+  - vulnerability: GO-2026-6612
+    package:
+      name: stdlib
+      version: go1.25.10
+      type: go-module
+
+  # /usr/local/bin/kubectl (upstream pre-compiled Go binary)
+  # Wait for upstream Kubernetes kubectl release rebuilt on Go 1.26.9+.
+  # Review-by: 2027-03-22
+  - vulnerability: GO-2026-6612
+    package:
+      name: golang.org/x/net
+      version: v0.49.0
+      type: go-module
+  - vulnerability: GO-2026-6604
+    package:
+      name: stdlib
+      version: go1.26.2
+      type: go-module
+  - vulnerability: GO-2026-6612
+    package:
+      name: stdlib
+      version: go1.26.2
+      type: go-module
+
+  # /usr/sbin/gosu (Ubuntu 24.04 apt package, compiled with Go 1.22.2)
+  # Tracked for removal or Ubuntu package update.
+  # Review-by: 2027-03-22
+  - vulnerability: GO-2024-2887
+    package:
+      name: stdlib
+      version: go1.22.2
+      type: go-module
+  - vulnerability: GO-2025-3563
+    package:
+      name: stdlib
+      version: go1.22.2
+      type: go-module
+  - vulnerability: GO-2026-4337
+    package:
+      name: stdlib
+      version: go1.22.2
+      type: go-module
+  - vulnerability: GO-2026-6604
+    package:
+      name: stdlib
+      version: go1.22.2
+      type: go-module
+  - vulnerability: GO-2026-6612
+    package:
+      name: stdlib
+      version: go1.22.2
+      type: go-module
