@@ -197,13 +197,40 @@ if [[ "${VDI_TEST:-false}" = "true" ]]; then
         if "$RUNTIME" exec -u agyuser "$CONTAINER_NAME" curl -fsS http://127.0.0.1:6080/vnc.html >/dev/null 2>&1 && \
            "$RUNTIME" exec -u agyuser "$CONTAINER_NAME" python3 -c '
 import socket, sys
+
+def ws_req(origin=None):
+    s = socket.create_connection(("127.0.0.1", 6080), timeout=3)
+    hdrs = [
+        "GET /websockify HTTP/1.1",
+        "Host: 127.0.0.1:6080",
+        "Upgrade: websocket",
+        "Connection: Upgrade",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+        "Sec-WebSocket-Version: 13",
+        "Sec-WebSocket-Protocol: binary",
+    ]
+    if origin is not None:
+        hdrs.append(f"Origin: {origin}")
+    s.sendall(("\r\n".join(hdrs) + "\r\n\r\n").encode())
+    return s
+
 try:
-    s = socket.create_connection(("127.0.0.1", 6080), timeout=2)
-    s.sendall(b"GET /websockify HTTP/1.1\r\nHost: 127.0.0.1:6080\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: binary\r\n\r\n")
+    # 1. Missing Origin and cross-site Origin must be rejected (HTTP 403 CSWSH defense)
+    for bad_origin in (None, "https://evil.example"):
+        s = ws_req(bad_origin)
+        res = s.recv(4096)
+        s.close()
+        if b"403" not in res:
+            sys.exit(1)
+
+    # 2. Valid loopback Origin must upgrade (101) and speak RFB 003.x from live x11vnc
+    s = ws_req("http://127.0.0.1:6080")
     res = s.recv(4096)
     if b"101 Switching Protocols" not in res:
+        s.close()
         sys.exit(1)
     frame = s.recv(4096)
+    s.close()
     if b"RFB 003." not in frame:
         sys.exit(1)
     sys.exit(0)
@@ -215,16 +242,34 @@ except Exception:
         fi
         sleep 1
     done
-    "$RUNTIME" exec -u agyuser "$CONTAINER_NAME" test -s /home/agyuser/.local/state/agy-box/vdi.log
-    "$RUNTIME" exec -u agyuser "$CONTAINER_NAME" test -L /tmp/agy-vdi.log
-    kill "$vdi_pid" 2>/dev/null || true
-    "$RUNTIME" exec -u agyuser "$CONTAINER_NAME" pkill -f "websockify|x11vnc|Xvfb" 2>/dev/null || true
     if [[ "$vdi_ready" != "true" ]]; then
-        log_error "noVNC/RFB WebSocket did not respond within 30 seconds:"
+        kill "$vdi_pid" 2>/dev/null || true
+        "$RUNTIME" exec -u agyuser "$CONTAINER_NAME" pkill -f "websockify|x11vnc|Xvfb" 2>/dev/null || true
+        log_error "noVNC/RFB WebSocket did not respond cleanly within 30 seconds:"
         cat "$TEST_ROOT/vdi.log" >&2 || true
         exit 1
     fi
-    log_success "VDI web desktop & RFB WebSocket responded on port 6080."
+    # shellcheck disable=SC2016 # single quotes are intentional (expanded inside container sh)
+    "$RUNTIME" exec -u agyuser "$CONTAINER_NAME" sh -c '
+        test -s /home/agyuser/.local/state/agy-box/vdi.log &&
+        test ! -e /tmp/agy-vdi.log &&
+        test -s /home/agyuser/.local/state/agy-box/vdi-session.secret &&
+        [ "$(stat -c %a /home/agyuser/.local/state/agy-box/vdi-session.secret)" = "600" ] &&
+        ! grep -Fq "$(cat /home/agyuser/.local/state/agy-box/vdi-session.secret)" /home/agyuser/.local/state/agy-box/vdi.log
+    '
+    # Verify real xfce4-terminal inside the live VDI X11 session resolves UTF-8 charmap
+    "$RUNTIME" exec -e HOME=/home/agyuser -e DISPLAY=:99 -e GDK_BACKEND=x11 -e XDG_SESSION_TYPE=x11 -u agyuser "$CONTAINER_NAME" sh -c '
+        rm -f /home/agyuser/.local/state/agy-box/vdi-term-check.txt
+        xfce4-terminal --disable-server -e "sh -c '\''locale charmap > /home/agyuser/.local/state/agy-box/vdi-term-check.txt'\''" >/dev/null 2>&1 &
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            [ -s /home/agyuser/.local/state/agy-box/vdi-term-check.txt ] && break
+            sleep 0.5
+        done
+        grep -qi "^UTF-8$" /home/agyuser/.local/state/agy-box/vdi-term-check.txt
+    '
+    kill "$vdi_pid" 2>/dev/null || true
+    "$RUNTIME" exec -u agyuser "$CONTAINER_NAME" pkill -f "websockify|x11vnc|Xvfb" 2>/dev/null || true
+    log_success "VDI web desktop, Origin CSWSH 403/101 gate, RFB WebSocket, and in-VDI xfce4-terminal UTF-8 check passed."
 fi
 cleanup_one "$RUNTIME" "$CONTAINER_NAME"
 log_success "Default Isolated Sandbox mode checks passed!"

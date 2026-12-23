@@ -761,7 +761,9 @@ chmod 0600 "$VNC_PASSWD_FILE"
 chmod 0700 "$VDI_STATE_DIR" 2>/dev/null || true
 chmod 0600 "$VDI_SECRET_FILE"
 
-# 3. Start x11vnc server (per-session -rfbauth; clipboard/file-transfer disabled by default)
+# 3. Start x11vnc server (per-session -rfbauth; clipboard disabled by default via -nosel;
+# file transfer is off by default in x11vnc 0.9.16 unless -tightfilexfer/-ultrafilexfer is passed,
+# and the legacy -nofilexfer flag was removed in 0.9.16)
 X11VNC_ARGS=(
     -display ":${DISPLAY_PORT}"
     -listen 127.0.0.1
@@ -772,7 +774,7 @@ X11VNC_ARGS=(
     -quiet
 )
 if [[ "$ALLOW_CLIPBOARD" != "1" && "$ALLOW_CLIPBOARD" != "true" ]]; then
-    X11VNC_ARGS+=(-nosel -nofilexfer)
+    X11VNC_ARGS+=(-nosel)
 fi
 
 echo -e "${BLUE}[INFO] Starting x11vnc server (listening on localhost with per-session VNC auth)...${NC}"
