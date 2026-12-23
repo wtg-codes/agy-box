@@ -16,6 +16,7 @@ Published container images bundle third-party open-source and proprietary compon
 | **Microsoft Visual Studio Code** (`code`) | `amd64`, `arm64` | `packages.microsoft.com/repos/code` | Proprietary binary distribution — Microsoft Software License Terms (upstream OSS code under MIT) |
 | **Google Antigravity (Agent UI)** | `amd64`, `arm64` | `storage.googleapis.com/antigravity-public/antigravity-hub` (`2.42.0`) | Proprietary — Google Antigravity Terms of Service |
 | **Google Antigravity CLI (`agy`)** | `amd64`, `arm64` | `storage.googleapis.com/antigravity-public/antigravity-cli` (`1.6.1`) | Proprietary — Google Antigravity Terms of Service |
+| **Google Workspace CLI (`gwscli`)** | `amd64`, `arm64` | `dl.google.com/workspace-cli/` (rolling official binary; bundled OSS notices at `/usr/local/share/gwscli/NOTICES.txt`) | Proprietary — Google Terms of Service (with bundled OSS notices) |
 | **Google Antigravity Python SDK (`google-antigravity`)** | `amd64`, `arm64` | PyPI (`0.1.24`) | Proprietary / Vendor — see upstream package metadata and Google terms |
 
 ---

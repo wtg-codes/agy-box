@@ -68,7 +68,7 @@ check_mcp_hygiene() { local gm="${HOME:-/tmp}/.gemini/config/mcp_config.json" m=
 export -f _doc_log run_timed_check _keyring_py check_keyring check_dbus check_mcp_hygiene
 main() {
     case "${1:-}" in -v|--version) echo "agy-doctor version ${VERSION}"; return 0 ;; -h|--help) echo "Usage: agy-doctor [--version|--help]"; return 0 ;; esac
-    local fail=0 kr_rc=0 c; for c in agy antigravity adk google-chrome-stable code zed git; do
+    local fail=0 kr_rc=0 c; for c in agy antigravity adk gwscli google-chrome-stable code zed git; do
         if command -v "$c" &>/dev/null; then printf '[OK] %s\n' "$c"; _doc_log "[INFO] tool=$c status=ok"; else printf '[WARN] %s missing\n' "$c"; _doc_log "[WARN] tool=$c status=missing"; fail=1; fi
     done
     check_keyring || kr_rc=$?

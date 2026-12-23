@@ -54,14 +54,28 @@ mock_installer_env() {
   create_mock "python3" 'exit 0'
   create_mock "sha256sum" '[ ! -t 0 ] && cat >/dev/null || true; exit 0'
   create_mock "sha512sum" '[ ! -t 0 ] && cat >/dev/null || true; exit 0'
-  # curl: honour -o by creating the output file
+  # curl: honour -o by creating the output file (executable mock for gwscli, non-empty for NOTICES.txt)
   create_mock "curl" '
     out=""
+    url=""
     while [ $# -gt 0 ]; do
-      if [ "$1" = "-o" ]; then out="$2"; shift; fi
+      if [ "$1" = "-o" ]; then out="$2"; shift;
+      elif [[ "$1" == https://* || "$1" == http://* ]]; then url="$1"; fi
       shift
     done
-    if [ -n "$out" ]; then : > "$out"; fi
+    if [ -n "$out" ]; then
+      case "$url" in
+        */workspace-cli/*/gwscli)
+          printf "#!/bin/sh\necho \"gwscli version 1.0.6-mock\"\n" > "$out"
+          ;;
+        */workspace-cli/NOTICES.txt)
+          printf "# Open Source Licenses\n" > "$out"
+          ;;
+        *)
+          : > "$out"
+          ;;
+      esac
+    fi
     exit 0'
   # tar: populate the -C target with an "antigravity" executable (and mock uv when extracting uv)
   create_mock "tar" '
@@ -115,9 +129,11 @@ UVEOF
   echo "$output"
   [ "$status" -eq 0 ]
 
-  for bin in agy antigravity adk; do
+  for bin in agy antigravity adk gwscli; do
     [ -x "$HOME/.local/bin/$bin" ]
   done
+  [ -s "$HOME/.gwscli/NOTICES.txt" ]
+  [ ! -e "$HOME/.local/bin/gwscli.new" ]
   [ -f "$HOME/.local/share/antigravity/antigravity" ]
   [ ! -e "$HOME/.local/bin/antigravity-ide" ]
   [ ! -d "$HOME/.local/share/antigravity-ide" ]
@@ -139,6 +155,8 @@ UVEOF
 
   grep -F "https://storage.googleapis.com/antigravity-public/antigravity-hub/${ide_ver}-${ide_id}/linux-x64/Antigravity.tar.gz" "$TEST_LOG"
   grep -F "https://storage.googleapis.com/antigravity-public/antigravity-cli/${cli_ver}-${cli_id}/linux-x64/cli_linux_x64.tar.gz" "$TEST_LOG"
+  grep -F "https://dl.google.com/workspace-cli/linux/gwscli" "$TEST_LOG"
+  grep -F "https://dl.google.com/workspace-cli/NOTICES.txt" "$TEST_LOG"
   grep -F -- "--proto =https --tlsv1.2" "$TEST_LOG"
   grep -F -- "--max-time 600" "$TEST_LOG"
   grep -F 'tar --no-same-owner --no-same-permissions -xzf' "$TEST_LOG"
@@ -206,9 +224,10 @@ UVEOF
   [ -f "$TEST_DIR/etc/skel/.vscode/extensions.json" ]
   grep -F '{"recommendations": ["Google.google-antigravity"]}' "$TEST_DIR/etc/skel/.vscode/extensions.json"
   refute_grep -F 'code --install-extension' "$TEST_LOG"
-  for bin in agy antigravity adk; do
+  for bin in agy antigravity adk gwscli; do
     [ -x "$TEST_DIR/usr/local/bin/$bin" ]
   done
+  [ -s "$TEST_DIR/usr/local/share/gwscli/NOTICES.txt" ]
 
   # Preserves existing extensions.json if already present
   echo '{"recommendations": ["custom.ext"]}' > "$TEST_DIR/etc/skel/.vscode/extensions.json"
@@ -232,7 +251,9 @@ UVEOF
 
   grep -F "https://storage.googleapis.com/antigravity-public/antigravity-cli/${cli_ver}-${cli_id}/linux-arm/cli_linux_arm64.tar.gz" "$TEST_LOG"
   grep -F "https://storage.googleapis.com/antigravity-public/antigravity-hub/${ide_ver}-${ide_id}/linux-arm/Antigravity.tar.gz" "$TEST_LOG"
+  grep -F "https://dl.google.com/workspace-cli/linux_arm64/gwscli" "$TEST_LOG"
   [ -x "$HOME/.local/bin/agy" ]
+  [ -x "$HOME/.local/bin/gwscli" ]
 }
 
 @test "install-agent-toolchain.sh is idempotent and preserves existing user settings" {
@@ -428,7 +449,7 @@ EOF2
 
 @test "agy-doctor validates mcp_config.json 0600 permissions and warns on workspace clientSecret literals" {
   local doctor_bin="$BATS_TEST_DIRNAME/../rootfs/usr/local/bin/agy-doctor"
-  for tool in agy antigravity adk google-chrome-stable code zed git; do
+  for tool in agy antigravity adk gwscli google-chrome-stable code zed git; do
     create_mock "$tool" 'exit 0'
   done
   create_mock "python3" 'echo "backend=fail effective=fail"; exit 3'
@@ -674,4 +695,41 @@ PY
   [[ "$output" == *"WARN: hash lockfile targets"* ]]
   grep -F 'pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-antigravity==0.99.0' "$TEST_LOG"
   grep -F 'pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-adk==2.1.0' "$TEST_LOG"
+}
+
+@test "install-agent-toolchain.sh rolls back gwscli on smoke check failure and verifies optional GWSCLI_SHA256" {
+  mock_installer_env
+  create_mock "curl" '
+    out=""
+    url=""
+    while [ $# -gt 0 ]; do
+      if [ "$1" = "-o" ]; then out="$2"; shift;
+      elif [[ "$1" == https://* || "$1" == http://* ]]; then url="$1"; fi
+      shift
+    done
+    if [ -n "$out" ]; then
+      case "$url" in
+        */workspace-cli/*/gwscli)
+          printf "#!/bin/sh\nexit 1\n" > "$out"
+          ;;
+        *)
+          : > "$out"
+          ;;
+      esac
+    fi
+    exit 0'
+  TMPDIR="$TEST_DIR" run ./scripts/install-agent-toolchain.sh
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"failed 'gwscli version' smoke check"* ]]
+  [ ! -e "$HOME/.local/bin/gwscli" ]
+  [ ! -e "$HOME/.local/bin/gwscli.new" ]
+
+  # Verify optional GWSCLI_SHA256 passes hash into sha256sum -c -
+  mock_installer_env
+  create_mock "sha256sum" '[ ! -t 0 ] && cat >> "$TEST_LOG.sha256" || true; exit 0'
+  local fake_sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  GWSCLI_SHA256="$fake_sha" TMPDIR="$TEST_DIR" run ./scripts/install-agent-toolchain.sh
+  [ "$status" -eq 0 ]
+  grep -F "${fake_sha}  " "$TEST_LOG.sha256"
+  [ -x "$HOME/.local/bin/gwscli" ]
 }

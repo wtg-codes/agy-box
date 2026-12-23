@@ -123,6 +123,18 @@ Model Context Protocol (MCP) servers allow the agent to connect to local tools a
 }
 ```
 
+### Google Workspace CLI (`gwscli`) Container OAuth Flow
+
+`agy-box` ships Google's official `gwscli` binary (`/usr/local/bin/gwscli`), which fronts the 9 GA Google Workspace MCP services (`calendarmcp`, `chatmcp`, `docsmcp`, `drivemcp`, `gmailmcp`, `sheetsmcp`, `slidesmcp`, `tasksmcp` `.googleapis.com`, plus `people.googleapis.com`).
+
+> [!NOTE]
+> **Container / Headless OAuth Redirect (`127.0.0.1:<port>`):** `gwscli auth login` binds a temporary loopback listener on a dynamic `127.0.0.1:<port>` address to receive the OAuth 2.0 callback. Inside containerized or headless `agy-box` sessions where your browser runs on the host, authenticate via one of three options:
+> 1. **Port forward the dynamic listener:** Forward the loopback port printed by `gwscli auth login` into the container (for example via SSH local port forwarding or container port mapping) and open the consent URL in the host browser.
+> 2. **Deliver the full unwrapped callback URL:** Complete consent in the host browser and deliver the full, unwrapped `http://127.0.0.1:<port>/...` redirect URL directly to the listening container process (for example with `curl` inside the container).
+> 3. **Self-managed OAuth token:** Skip interactive login and pass a pre-minted access token via the `GWSCLI_OAUTH_TOKEN` environment variable (or `--oauth_token`).
+>
+> Never bundle or pre-seed OAuth tokens or client secrets into container images or tracked workspace files.
+
 ---
 
 ## 4. Google Antigravity App & VS Code Settings (`~/.config/Antigravity/User/settings.json`)
@@ -248,7 +260,10 @@ When deploying `agy-box` in locked-down enterprise or egress-filtered container 
 | **Google OAuth & Identity Endpoints (5)** | `accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`, `openidconnect.googleapis.com`, `securetoken.googleapis.com` |
 | **Toolchain & Package Registry Updates (4)** | `dl.google.com`, `storage.googleapis.com`, `pypi.org`, `registry.npmjs.org` |
 
-- **Optional Remote MCP Endpoints:** Add `*.googleapis.com:443` (or explicit `drivemcp.googleapis.com`, `workspacemcp.googleapis.com`, and `developerknowledge.googleapis.com`) when using Google Workspace Remote MCP (`/mcp/v1`) or Developer Knowledge MCP (`/mcp`).
+- **Optional Google Workspace & Remote MCP Endpoints (`:443`):** Add `*.googleapis.com:443` (or explicitly allow the endpoints below) when using `gwscli`, Google Workspace Remote MCP (`/mcp/v1`), or Developer Knowledge MCP (`/mcp`):
+  - **9 GA Google Workspace MCP Endpoints (`gwscli` & `/mcp/v1`):** `calendarmcp.googleapis.com`, `chatmcp.googleapis.com`, `docsmcp.googleapis.com`, `drivemcp.googleapis.com`, `gmailmcp.googleapis.com`, `sheetsmcp.googleapis.com`, `slidesmcp.googleapis.com`, `tasksmcp.googleapis.com`, `people.googleapis.com`
+  - **Additional Official Google Remote MCP Endpoints:** `workspacemcp.googleapis.com` (Workspace Search `/mcp/v1`) and `developerknowledge.googleapis.com` (`/mcp`), plus underlying `*.googleapis.com` product APIs where needed.
+- **Container OAuth Redirect Note (`gwscli auth login`):** `gwscli auth login` binds a dynamic `127.0.0.1:<port>` callback listener; in headless or container sandboxes, forward that port, deliver the full unwrapped callback URL to the container listener, or supply `GWSCLI_OAUTH_TOKEN` (see Section 3 above).
 - **Optional Interactive GitHub Release Downloads:** Add `github.com` and `objects.githubusercontent.com` on `:443` if running interactive GitHub release installers inside egress-restricted sandboxes.
 - **Containerized Local MCP Routing:** For running multiple containerized stdio/SSE MCP servers behind a single audited endpoint, prefer the official MIT-licensed [`docker/mcp-gateway`](https://github.com/docker/mcp-gateway).
 - **Credential Hygiene Verification:** Run `agy-doctor` inside the container to verify `~/.gemini/config/mcp_config.json` is restricted to mode `0600` and that project-scoped `.agents/mcp_config.json` files do not contain literal `"clientSecret"` values.
