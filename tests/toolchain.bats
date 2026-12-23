@@ -98,7 +98,7 @@ UVEOF
   # pip3: create the console scripts it would install into ~/.local/bin
   create_mock "pip3" '
     case "$*" in
-      *google-adk*) mkdir -p "$HOME/.local/bin"; printf "#!/bin/sh\n" > "$HOME/.local/bin/adk"; chmod +x "$HOME/.local/bin/adk" ;;
+      *google-adk*|*requirements-toolchain.lock*) mkdir -p "$HOME/.local/bin"; printf "#!/bin/sh\n" > "$HOME/.local/bin/adk"; chmod +x "$HOME/.local/bin/adk" ;;
     esac
     exit 0'
 }
@@ -139,8 +139,10 @@ UVEOF
 
   grep -F "https://storage.googleapis.com/antigravity-public/antigravity-hub/${ide_ver}-${ide_id}/linux-x64/Antigravity.tar.gz" "$TEST_LOG"
   grep -F "https://storage.googleapis.com/antigravity-public/antigravity-cli/${cli_ver}-${cli_id}/linux-x64/cli_linux_x64.tar.gz" "$TEST_LOG"
-  grep -F "pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-antigravity==${sdk_ver}" "$TEST_LOG"
-  grep -F 'pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-adk==2.1.0' "$TEST_LOG"
+  grep -F -- "--proto =https --tlsv1.2" "$TEST_LOG"
+  grep -F -- "--max-time 600" "$TEST_LOG"
+  grep -F 'tar --no-same-owner --no-same-permissions -xzf' "$TEST_LOG"
+  grep -F 'pip3 install --user --break-system-packages --no-cache-dir --retries 10 --require-hashes -r ' "$TEST_LOG"
   refute_grep -F 'gemini-cli' "$TEST_LOG"
   refute_grep -F '/usr/bin/agy' "$TEST_LOG"
   [ -f "$HOME/.config/zed/settings.json" ]
@@ -167,18 +169,40 @@ UVEOF
   create_mock "id" 'echo 0'
   create_mock "code" 'exit 0'
 
+  mkdir -p "$TEST_DIR/usr/local/lib/python3.12/dist-packages" "$TEST_DIR/usr/lib/python3/dist-packages" "$TEST_DIR/opt/agy-python/lib/python3.12/site-packages"
+  echo "/opt/agy-python/lib/python3.12/site-packages" > "$TEST_DIR/usr/lib/python3/dist-packages/agy-toolchain.pth"
+
   sed -e "s|/etc/skel|$TEST_DIR/etc/skel|g" \
       -e "s|/usr/local|$TEST_DIR/usr/local|g" \
+      -e "s|/usr/lib/python|$TEST_DIR/usr/lib/python|g" \
       -e "s|/usr/share|$TEST_DIR/usr/share|g" \
       -e "s|/opt|$TEST_DIR/opt|g" \
       ./scripts/install-agent-toolchain.sh > "$TEST_DIR/install-agent-toolchain.sh"
   chmod +x "$TEST_DIR/install-agent-toolchain.sh"
+
+  create_mock "python3" '
+    for arg in "$@"; do
+      if [[ "$arg" == */opt/agy-python ]]; then
+        mkdir -p "$arg/lib/python3.12/site-packages" "$arg/bin"
+        printf "#!/bin/sh\n" > "$arg/bin/python3"
+        chmod +x "$arg/bin/python3"
+      fi
+    done
+    exit 0'
 
   TMPDIR="$TEST_DIR" run "$TEST_DIR/install-agent-toolchain.sh" --system
   echo "$output"
   [ "$status" -eq 0 ]
 
   grep -F 'https://github.com/astral-sh/uv/releases/download/0.13.7/uv-x86_64-unknown-linux-musl.tar.gz' "$TEST_LOG"
+  grep -F 'uv pip install --python ' "$TEST_LOG"
+  grep -F -- '--require-hashes -r ' "$TEST_LOG"
+  [ -L "$TEST_DIR/usr/local/bin/agy-python" ]
+  [ ! -e "$TEST_DIR/usr/lib/python3/dist-packages/agy-toolchain.pth" ]
+  [ ! -e "$TEST_DIR/usr/local/lib/python3.12/dist-packages/agy-toolchain.pth" ]
+  [ -f "$TEST_DIR/usr/local/lib/python3.12/dist-packages/_agy_toolchain_lazy.py" ]
+  [ -f "$TEST_DIR/usr/local/lib/python3.12/dist-packages/_agy_toolchain_lazy.pth" ]
+  grep -Fx 'import _agy_toolchain_lazy' "$TEST_DIR/usr/local/lib/python3.12/dist-packages/_agy_toolchain_lazy.pth"
   [ -f "$TEST_DIR/etc/skel/.vscode/extensions.json" ]
   grep -F '{"recommendations": ["Google.google-antigravity"]}' "$TEST_DIR/etc/skel/.vscode/extensions.json"
   refute_grep -F 'code --install-extension' "$TEST_LOG"
@@ -515,7 +539,139 @@ EOF2
   grep -F 'Refusing to overwrite it via sudo' scripts/install-agent-toolchain.sh
 }
 
-@test "devcontainer.json is valid JSON and sets remoteUser to agyuser" {
+@test "devcontainer.json is valid JSON, sets remoteUser to agyuser, and pins image by sha256 digest" {
   python3 -m json.tool .devcontainer/devcontainer.json >/dev/null
   grep -F '"remoteUser": "agyuser"' .devcontainer/devcontainer.json
+  grep -E '"image":[[:space:]]*"ghcr\.io/wtg-codes/agy-box@sha256:[0-9a-f]{64}"' .devcontainer/devcontainer.json
+  refute_grep -F 'ghcr.io/wtg-codes/agy-box:latest' .devcontainer/devcontainer.json
+}
+
+@test "antigravity wrapper gates --no-sandbox, resists --password-store substring bypass, and enforces 0700/0600 permissions" {
+  mock_installer_env
+  TMPDIR="$TEST_DIR" run ./scripts/install-agent-toolchain.sh
+  [ "$status" -eq 0 ]
+  bash -n "$HOME/.local/bin/antigravity"
+
+  cat <<EOF2 > "$HOME/.local/share/antigravity/antigravity"
+#!/bin/bash
+echo "ARGS:\$*"
+EOF2
+  chmod +x "$HOME/.local/share/antigravity/antigravity"
+
+  mkdir -p "$HOME/.config/Antigravity/User/globalStorage"
+  chmod 0755 "$HOME" "$HOME/.config" "$HOME/.config/Antigravity"
+  : > "$HOME/.config/Antigravity/Cookies"
+  : > "$HOME/.config/Antigravity/User/globalStorage/state.vscdb"
+  chmod 0644 "$HOME/.config/Antigravity/Cookies" "$HOME/.config/Antigravity/User/globalStorage/state.vscdb"
+
+  # 1. Userns available (unshare exits 0) -> omits --no-sandbox; URL substring does not bypass --password-store=basic
+  create_mock "unshare" 'exit 0'
+  run env -u DBUS_SESSION_BUS_ADDRESS -u AGY_NO_SANDBOX -u AGY_PASSWORD_STORE -u AGY_KEYRING_MODE PATH="$MOCK_BIN:$ORIGINAL_PATH" \
+    "$HOME/.local/bin/antigravity" "https://example.com/?x=--password-store=gnome"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--password-store=basic"* ]]
+  [[ "$output" != *"--no-sandbox"* ]]
+  [ "$(stat -c %a "$HOME")" = "700" ]
+  [ "$(stat -c %a "$HOME/.config")" = "700" ]
+  [ "$(stat -c %a "$HOME/.config/Antigravity")" = "700" ]
+  [ "$(stat -c %a "$HOME/.config/Antigravity/Cookies")" = "600" ]
+  [ "$(stat -c %a "$HOME/.config/Antigravity/User/globalStorage/state.vscdb")" = "600" ]
+
+  # 2. AGY_NO_SANDBOX=true forces --no-sandbox even when userns succeeds
+  run env -u DBUS_SESSION_BUS_ADDRESS PATH="$MOCK_BIN:$ORIGINAL_PATH" AGY_NO_SANDBOX=true \
+    "$HOME/.local/bin/antigravity" --version
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--no-sandbox"* ]]
+
+  # 3. Userns unavailable (unshare exits 1) -> adds --no-sandbox unless AGY_NO_SANDBOX=false
+  create_mock "unshare" 'exit 1'
+  run env -u AGY_NO_SANDBOX -u DBUS_SESSION_BUS_ADDRESS PATH="$MOCK_BIN:$ORIGINAL_PATH" \
+    "$HOME/.local/bin/antigravity" --version
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--no-sandbox"* ]]
+
+  run env -u DBUS_SESSION_BUS_ADDRESS PATH="$MOCK_BIN:$ORIGINAL_PATH" AGY_NO_SANDBOX=false \
+    "$HOME/.local/bin/antigravity" --version
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"--no-sandbox"* ]]
+
+  # 4. Exact --password-store=gnome argument is respected
+  run env -u DBUS_SESSION_BUS_ADDRESS PATH="$MOCK_BIN:$ORIGINAL_PATH" \
+    "$HOME/.local/bin/antigravity" --password-store=gnome --version
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"--password-store=basic"* ]]
+}
+
+@test "install-agent-toolchain.sh lazy Python bridge avoids global sys.path shadowing while importing google.antigravity" {
+  mock_installer_env
+  create_mock "id" 'echo 0'
+
+  mkdir -p "$TEST_DIR/usr/local/lib/python3.12/dist-packages"
+  sed -e "s|/etc/skel|$TEST_DIR/etc/skel|g" \
+      -e "s|/usr/local|$TEST_DIR/usr/local|g" \
+      -e "s|/usr/lib/python|$TEST_DIR/usr/lib/python|g" \
+      -e "s|/usr/share|$TEST_DIR/usr/share|g" \
+      -e "s|/opt|$TEST_DIR/opt|g" \
+      ./scripts/install-agent-toolchain.sh > "$TEST_DIR/install-agent-toolchain.sh"
+  chmod +x "$TEST_DIR/install-agent-toolchain.sh"
+
+  create_mock "python3" '
+    for arg in "$@"; do
+      if [[ "$arg" == */opt/agy-python ]]; then
+        mkdir -p "$arg/lib/python3.12/site-packages/google/antigravity" "$arg/lib/python3.12/site-packages/google_antigravity-0.1.24.dist-info" "$arg/bin"
+        printf "#!/bin/sh\n" > "$arg/bin/python3"
+        chmod +x "$arg/bin/python3"
+      fi
+    done
+    exit 0'
+
+  TMPDIR="$TEST_DIR" run "$TEST_DIR/install-agent-toolchain.sh" --system
+  [ "$status" -eq 0 ]
+
+  local site_dir="$TEST_DIR/opt/agy-python/lib/python3.12/site-packages"
+  printf 'from typing_extensions import Sentinel\nSENTINEL = Sentinel\n' > "$site_dir/google/antigravity/__init__.py"
+  printf 'Sentinel = "venv-typing-ext"\n' > "$site_dir/typing_extensions.py"
+  printf 'SHADOWED = True\n' > "$site_dir/shadow_trap_mod.py"
+  printf 'Metadata-Version: 2.1\nName: google-antigravity\nVersion: 0.1.24\n' > "$site_dir/google_antigravity-0.1.24.dist-info/METADATA"
+  printf 'SYS_ONLY = True\n' > "$TEST_DIR/usr/local/lib/python3.12/dist-packages/typing_extensions.py"
+
+  # Run real system python3 (bypassing MOCK_BIN) with the installed lazy bridge
+  run env PATH="$ORIGINAL_PATH" PYTHONPATH="$TEST_DIR/usr/local/lib/python3.12/dist-packages" python3 - "$site_dir" <<'PY'
+import importlib.metadata, sys
+import _agy_toolchain_lazy
+
+site_dir = sys.argv[1]
+# 1. /opt/agy-python is NOT on sys.path at startup
+assert site_dir not in sys.path, f"unexpected global sys.path entry: {sys.path}"
+# 2. Non-google modules in site_dir are NOT importable (zero shadowing)
+try:
+    import shadow_trap_mod  # noqa: F401
+    raise AssertionError("shadow_trap_mod should not be importable before google.antigravity")
+except ModuleNotFoundError:
+    pass
+# 3. importlib.metadata resolves google-antigravity without mutating sys.path
+assert importlib.metadata.version("google-antigravity") == "0.1.24"
+assert site_dir not in sys.path
+# 4. Importing google.antigravity activates site_dir before dist-packages so its deps (e.g. typing_extensions.Sentinel) resolve
+import google.antigravity
+assert google.antigravity.SENTINEL == "venv-typing-ext"
+print("LAZY_BRIDGE_OK")
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"LAZY_BRIDGE_OK"* ]]
+}
+
+@test "install-agent-toolchain.sh falls back cleanly with warning when SDK version is bumped ahead of lockfile" {
+  mock_installer_env
+  cp ./scripts/install-agent-toolchain.sh "$TEST_DIR/bumped-toolchain.sh"
+  sed -i 's/google-antigravity==0\.1\.24/google-antigravity==0.99.0/g' "$TEST_DIR/bumped-toolchain.sh"
+  chmod +x "$TEST_DIR/bumped-toolchain.sh"
+
+  TMPDIR="$TEST_DIR" run "$TEST_DIR/bumped-toolchain.sh"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN: hash lockfile targets"* ]]
+  grep -F 'pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-antigravity==0.99.0' "$TEST_LOG"
+  grep -F 'pip3 install --user --break-system-packages --no-cache-dir --retries 10 google-adk==2.1.0' "$TEST_LOG"
 }

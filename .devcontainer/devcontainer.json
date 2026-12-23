@@ -1,6 +1,6 @@
 {
   "name": "agy-box",
-  "image": "ghcr.io/wtg-codes/agy-box:latest",
+  "image": "ghcr.io/wtg-codes/agy-box@sha256:c37e35772128f9c39726e1faf72c9fd02658e7d4302dbef92d8dedf0b019fa23",
   "remoteUser": "agyuser",
   "customizations": {
     "vscode": {
