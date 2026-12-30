@@ -2,6 +2,6 @@
 Type=Application
 Name=Python SDK & ADK
 Exec=xfce4-terminal --disable-server --title="Python SDK & ADK" --geometry=110x36 --hold -x python3 -c "import google.antigravity, importlib.metadata; print('Google Antigravity SDK v' + importlib.metadata.version('google-antigravity')); print('Imported successfully!'); exec(compile('import code; code.interact(local=globals())', '<string>', 'exec'))"
-Icon=python
+Icon=agy-sdk
 Terminal=false
 Categories=Development;

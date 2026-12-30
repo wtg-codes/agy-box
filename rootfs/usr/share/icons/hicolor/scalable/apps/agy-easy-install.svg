@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Antigravity Easy Install">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#064E3B"/>
+      <stop offset="50%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E3A8A"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="border" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.65"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#bg)"/>
+  <rect x="11" y="11" width="234" height="234" rx="51" fill="none" stroke="url(#border)" stroke-width="3"/>
+
+  <!-- Spark accent -->
+  <polygon points="196,52 200,64 212,68 200,72 196,84 192,72 180,68 192,64" fill="#FEF08A"/>
+
+  <!-- Download/Install arrow -->
+  <path d="M128,48 L128,144" fill="none" stroke="url(#arrow)" stroke-width="22" stroke-linecap="round"/>
+  <path d="M88,110 L128,150 L168,110" fill="none" stroke="url(#arrow)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Tray / container base -->
+  <path d="M56,158 L56,184 C56,195 65,204 76,204 L180,204 C191,204 200,195 200,184 L200,158" fill="none" stroke="#E2E8F0" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

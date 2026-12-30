@@ -2,6 +2,6 @@
 Type=Application
 Name=Antigravity CLI (agy)
 Exec=xfce4-terminal --disable-server --title="Antigravity CLI (agy)" --geometry=110x36 -x sh -c "cd && exec agy"
-Icon=utilities-terminal
+Icon=agy-cli
 Terminal=false
 Categories=Development;

@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="agy-box Manager">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E1B4B"/>
+      <stop offset="52%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#0C4A6E"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="52%" cy="38%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rocketBody" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+    <linearGradient id="nose" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#FEF08A"/>
+      <stop offset="45%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#EF4444"/>
+    </linearGradient>
+    <linearGradient id="boxTop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="boxLeft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4F46E5"/>
+      <stop offset="100%" stop-color="#312E81"/>
+    </linearGradient>
+    <linearGradient id="boxRight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0284C7"/>
+      <stop offset="100%" stop-color="#0C4A6E"/>
+    </linearGradient>
+    <linearGradient id="border" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.7"/>
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#22D3EE" stop-opacity="0.6"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle background -->
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#glow)"/>
+  <rect x="11" y="11" width="234" height="234" rx="51" fill="none" stroke="url(#border)" stroke-width="3"/>
+
+  <!-- Subtle stars -->
+  <circle cx="54" cy="64" r="3" fill="#E0F2FE" opacity="0.8"/>
+  <circle cx="72" cy="46" r="1.8" fill="#BAE6FD" opacity="0.65"/>
+  <circle cx="196" cy="58" r="2.8" fill="#E0E7FF" opacity="0.85"/>
+  <circle cx="208" cy="96" r="2" fill="#BAE6FD" opacity="0.6"/>
+  <circle cx="46" cy="112" r="2" fill="#C7D2FE" opacity="0.6"/>
+
+  <!-- Isometric launch box base -->
+  <polygon points="128,150 184,174 128,198 72,174" fill="url(#boxTop)" opacity="0.92"/>
+  <polygon points="72,174 128,198 128,224 72,200" fill="url(#boxLeft)"/>
+  <polygon points="184,174 128,198 128,224 184,200" fill="url(#boxRight)"/>
+  <polygon points="128,150 184,174 128,198 72,174" fill="none" stroke="#E0F2FE" stroke-width="2" stroke-opacity="0.45"/>
+
+  <!-- Launch glow ring on box top -->
+  <ellipse cx="128" cy="174" rx="28" ry="12" fill="#FDE047" opacity="0.32"/>
+
+  <!-- Rocket flame -->
+  <path d="M114,136 C110,152 117,166 128,176 C139,166 146,152 142,136 Z" fill="url(#flame)"/>
+  <path d="M120,136 C118,146 122,155 128,162 C134,155 138,146 136,136 Z" fill="#FEF9C3" opacity="0.95"/>
+
+  <!-- Rocket side fins -->
+  <path d="M104,104 L82,126 L88,136 L108,128 Z" fill="url(#nose)"/>
+  <path d="M152,104 L174,126 L168,136 L148,128 Z" fill="url(#nose)"/>
+
+  <!-- Rocket body -->
+  <path d="M128,34 C146,56 154,84 152,126 L144,136 L112,136 L104,126 C102,84 110,56 128,34 Z" fill="url(#rocketBody)"/>
+
+  <!-- Nose cone -->
+  <path d="M128,34 C139,47 146,61 149,76 L107,76 C110,61 117,47 128,34 Z" fill="url(#nose)"/>
+
+  <!-- Center body stripe / fin -->
+  <rect x="124" y="114" width="8" height="24" rx="4" fill="#6366F1"/>
+
+  <!-- Porthole window -->
+  <circle cx="128" cy="96" r="13" fill="#0F172A"/>
+  <circle cx="128" cy="96" r="9.5" fill="#38BDF8"/>
+  <path d="M122,92 A6.5,6.5 0 0,1 131,89" fill="none" stroke="#E0F2FE" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Nozzle base -->
+  <rect x="114" y="134" width="28" height="6" rx="3" fill="#475569"/>
+</svg>
